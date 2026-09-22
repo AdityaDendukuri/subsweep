@@ -1,7 +1,7 @@
 // The Woodbury correction: replacing the states in k slots changes at most
 // 2k rows and columns of R_bar, so solves with the retained factor of the
-// old matrix are corrected through a rank-2k system, and cached
-// current-state rows are updated by the same identity.
+// old matrix are corrected through a rank-2k system, and the occupations of
+// the current states are updated by the same identity.
 #pragma once
 
 #include "subsweep/linear/factorization.hpp"
@@ -24,7 +24,7 @@ struct low_rank_delta {
 };
 
 [[nodiscard]] inline low_rank_delta
-row_column_delta(const num::spmat &base, const num::spmat &current, view<const idx> changed) {
+low_rank_difference(const num::spmat &base, const num::spmat &current, view<const idx> changed) {
     const idx n = base.n_rows();
     if (base.n_cols() != n || current.n_rows() != n || current.n_cols() != n)
         throw std::invalid_argument("a low-rank delta needs equal square matrices");
@@ -91,17 +91,17 @@ class woodbury {
         return *transpose_right_squared_;
     }
 
-    // Y <- Y G^-1 for a block Y: each of its rows solves G^T x = y in place.
-    void right_solve(num::mat &rows, num::vec &scratch) const {
+    // Y <- Y G^-1, solving G^T y^T = y^T for each y of Y in place.
+    void right_solve(num::mat &y, num::vec &scratch) const {
         const idx p = rank();
         if (scratch.size() != p)
             scratch = num::vec(p, 0.0);
-        for (idx i = 0; i < rows.rows(); ++i) {
-            real *row = rows.data() + i * p;
+        for (idx i = 0; i < y.rows(); ++i) {
+            real *yi = y.data() + i * p;
             for (idx j = 0; j < p; ++j)
-                scratch[j] = row[j];
-            num::kernel::lu_solve(row, reduced_transpose_.LU.data(), reduced_transpose_.piv.data(),
-                                  scratch.data(), p);
+                scratch[j] = yi[j];
+            num::kernel::lu_solve(yi, reduced_transpose_.LU.data(),
+                                  reduced_transpose_.piv.data(), scratch.data(), p);
         }
     }
 

@@ -30,8 +30,8 @@ struct lattice_system {
         rates(s, [&](site t, real rate) {
             g.total_rate += rate;
             if (const auto found = slot_of.find(t); found != slot_of.end()) {
-                num::append(g.row, found->second, rate);
-                rates(t, [&](site back, real r) { if (back == s) num::append(g.column, found->second, r); });
+                num::append(g.outgoing, found->second, rate);
+                rates(t, [&](site back, real r) { if (back == s) num::append(g.incoming, found->second, r); });
             }
         });
         return slot_of.emplace(s, g.slot), num::append(states, s), g;

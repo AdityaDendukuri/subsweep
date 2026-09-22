@@ -20,13 +20,13 @@ inline subnetwork birth_death(idx n, const sweep_options &options, view<const id
     for (idx i = 0; i < n; ++i) {
         const real birth = 1.7 + (changed[i] ? 0.9 : 0.0);
         const real death = 0.35 * static_cast<real>(i + 1) + (changed[i] ? 0.8 : 0.0);
-        array<slot_rate> row, column;
+        array<slot_rate> outgoing, incoming;
         if (i > 0) {
-            num::append(row, i - 1, death);
+            num::append(outgoing, i - 1, death);
             const real previous_birth = 1.7 + (changed[i - 1] ? 0.9 : 0.0);
-            num::append(column, i - 1, previous_birth);
+            num::append(incoming, i - 1, previous_birth);
         }
-        sn.add(birth + death, row, column, i);
+        sn.add(birth + death, outgoing, incoming, i);
     }
     return sn;
 }
@@ -45,15 +45,15 @@ inline subnetwork reversible_chain(idx n, const sweep_options &options,
     subnetwork sn(options);
     for (idx i = 0; i < n; ++i) {
         real total = (i == 0 || i + 1 == n) ? 0.4 : 0.0;
-        array<slot_rate> row, column;
+        array<slot_rate> outgoing, incoming;
         if (i > 0) {
-            num::append(row, i - 1, conductance(i, i - 1) / pi(i));
-            num::append(column, i - 1, conductance(i - 1, i) / pi(i - 1));
+            num::append(outgoing, i - 1, conductance(i, i - 1) / pi(i));
+            num::append(incoming, i - 1, conductance(i - 1, i) / pi(i - 1));
             total += conductance(i, i - 1) / pi(i);
         }
         if (i + 1 < n)
             total += conductance(i, i + 1) / pi(i);
-        sn.add(total, row, column, i / 3, pi(i));
+        sn.add(total, outgoing, incoming, i / 3, pi(i));
     }
     return sn;
 }

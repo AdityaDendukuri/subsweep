@@ -1,6 +1,6 @@
 // The genetic toggle switch with a hand-written ensemble loop: m walkers
 // share one subnetwork per sweep, which is Algorithm 1 of the paper. The
-// system is the library's reaction_walkers over the network; the loop is
+// system is the library's reaction_ensemble over the network; the loop is
 // what this example is about.
 // The same number of independent SSA paths is drawn alongside, unfiltered,
 // with the escape counts and the event counts of both printed: at this
@@ -19,7 +19,7 @@ using namespace subsweep::examples;
 struct by_u_count {
     idx operator()(const state &x) const { return static_cast<idx>(x[0]); }
 };
-using toggle_walkers = reaction_walkers<markov_reactions<by_u_count>>;
+using toggle_ensemble = reaction_ensemble<markov_reactions<by_u_count>>;
 
 // Algorithm 1: each sweep solves one subnetwork for all the distinct slots
 // the walkers occupy, and every walker samples its own exit from the row it
@@ -27,7 +27,7 @@ using toggle_walkers = reaction_walkers<markov_reactions<by_u_count>>;
 std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_problem &m, idx walkers,
                                                        const sweep_options &options,
                                                        real final_time, unsigned seed) {
-    toggle_walkers sys(reactions_of(m, by_u_count{}), walkers, seed);
+    toggle_ensemble sys(reactions_of(m, by_u_count{}), walkers, seed);
     subnetwork sn(options);
     const idx start = admit(sn, sys.place(m.initial));
 
@@ -66,7 +66,7 @@ std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_problem &m
         for (idx slot : current)
             sys.expand(slot, [&](const grown_state &g) { admit(sn, g); });
 
-        // One solve for the whole ensemble: the rows U = EZ and V = EZ^2 of
+        // One solve for the whole ensemble: the occupations U = EZ and V = EZ^2 of
         // the distinct current slots, weighted by the walker counts.
         sn.solve(current, counts, solution);
 

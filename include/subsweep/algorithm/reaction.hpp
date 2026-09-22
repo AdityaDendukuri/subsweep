@@ -27,14 +27,14 @@ concept reaction_model = requires(const M &m, const typename M::state_type &x, i
     { m.reactant(x, r) } -> std::same_as<typename M::state_type>; // x - change[r]
 };
 
-// A system carrying its walkers over a reaction network.
-template <reaction_model M> class reaction_walkers {
+// An ensemble of walkers over a reaction network.
+template <reaction_model M> class reaction_ensemble {
   public:
     using model_type = M;
     using state_type = typename M::state_type;
 
-    reaction_walkers(M model, idx count, unsigned seed = 42) : model_(std::move(model)) {
-        for (idx w = 0; w < count; ++w)
+    reaction_ensemble(M model, idx walkers, unsigned seed = 42) : model_(std::move(model)) {
+        for (idx w = 0; w < walkers; ++w)
             random_.emplace_back(seed + static_cast<unsigned>(w));
     }
 
@@ -62,11 +62,11 @@ template <reaction_model M> class reaction_walkers {
             g.total_rate += rate;
             if (const auto found = slot_of_.find(model_.product(x, r));
                 rate > 0.0 && found != slot_of_.end())
-                num::append(g.row, found->second, rate);
+                num::append(g.outgoing, found->second, rate);
             const state_type from = model_.reactant(x, r);
             if (const auto found = slot_of_.find(from); found != slot_of_.end())
                 if (const real into = model_.propensity(from, r); into > 0.0)
-                    num::append(g.column, found->second, into);
+                    num::append(g.incoming, found->second, into);
         }
         slot_of_.emplace(x, g.slot);
         num::append(states_, x);

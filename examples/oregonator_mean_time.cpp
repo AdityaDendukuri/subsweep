@@ -20,7 +20,7 @@ int main() {
     options.regime = solve_regime::block;
 
     run_diagnostics diagnostics;
-    auto system = walkers(reaction_rate_matrix(model.system, model.rates), model.initial,
+    auto system = ensemble(reaction_rate_matrix(model.system, model.rates), model.initial,
                               paths, 42, oregonator_level);
     const auto walkers = ordered_paths(system, options, 0.0, final_time, 42, &diagnostics);
     array<markovkit::trajectory> ssa(ssa_paths);

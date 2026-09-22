@@ -83,7 +83,7 @@ void test_woodbury_matches_refactorization() {
         const subnetwork base = fixtures::birth_death(order, options);
         const subnetwork current = fixtures::birth_death(order, options, changed);
         const factorization base_factor = base.factor(), fresh = current.factor();
-        const low_rank_delta delta = row_column_delta(base.matrix(), current.matrix(), changed);
+        const low_rank_delta delta = low_rank_difference(base.matrix(), current.matrix(), changed);
         const num::mat difference = num::dense(current.matrix()) - num::dense(base.matrix());
         const num::mat product = delta.left * num::transpose(delta.right);
         for (idx i = 0; i < order; ++i)

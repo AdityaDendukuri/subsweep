@@ -37,7 +37,7 @@ struct grown_state {
     idx slot = 0;
     bool fresh = false;
     real total_rate = 0.0;
-    array<slot_rate> row, column;
+    array<slot_rate> outgoing, incoming;
     idx level = 0;
     real stationary = 0.0;
 };
@@ -56,7 +56,7 @@ concept expandable_system =
 
 // The slot of `entered`, appending it when it is a state not yet present.
 [[nodiscard]] inline idx admit(subnetwork &sn, const grown_state &entered) {
-    return entered.fresh ? sn.add(entered.total_rate, entered.row, entered.column, entered.level,
+    return entered.fresh ? sn.add(entered.total_rate, entered.outgoing, entered.incoming, entered.level,
                                   entered.stationary)
                          : entered.slot;
 }

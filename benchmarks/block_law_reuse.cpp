@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
     const auto updated = base.update_suffix(current_matrix, levels, {}, changed);
     if (!updated)
         throw std::runtime_error("suffix update was rejected");
-    const low_rank_delta delta = row_column_delta(base_matrix, current_matrix, changed);
+    const low_rank_delta delta = low_rank_difference(base_matrix, current_matrix, changed);
 
     std::ofstream csv(argc > 3 ? argv[3] : "block_law_reuse.csv");
     csv << "current_states,fresh_ms,reuse_ms,speedup\n";

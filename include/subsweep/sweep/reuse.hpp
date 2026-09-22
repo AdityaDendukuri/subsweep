@@ -51,7 +51,7 @@ struct sweep_workspace {
     num::mat u, v;                        // the cached occupations under update
     num::mat indicators, columns, uf, vf; // basis solves for the current states
     num::vec ones, indicator, row, second;
-    occupation_workspace rows;
+    occupation_workspace occupations;
 };
 
 // U = E Z and V = E Z^2 for `slots`, from the column solves
@@ -146,7 +146,7 @@ inline void current_occupations(const woodbury &solver, view<const idx> slots, n
             ur(row, j) = base.rows->occupation(matched_cached[row], j);
             vr(row, j) = base.rows->second_occupation(matched_cached[row], j);
         }
-    update_occupations(wb, ur, vr, work.rows);
+    update_occupations(wb, ur, vr, work.occupations);
 
     num::mat &uf = work.uf, &vf = work.vf;
     if (!fresh_slots.empty())

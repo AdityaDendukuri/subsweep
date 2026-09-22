@@ -204,7 +204,7 @@ class factorization {
             std::copy_n(rhs.data(), n_ * columns, out.data());
         }
         if (reversible())
-            detail::scale_rows(out, weights_, transpose);
+            detail::apply_weights(out, weights_, transpose);
         real *x = out.data();
         std::visit(
             [&](const auto &f) {
@@ -235,7 +235,7 @@ class factorization {
             },
             factor_);
         if (reversible())
-            detail::scale_rows(out, weights_, !transpose);
+            detail::apply_weights(out, weights_, !transpose);
     }
 
     [[nodiscard]] static idx rhs_columns(const num::mat &rhs) { return rhs.cols(); }

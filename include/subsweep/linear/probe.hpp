@@ -76,8 +76,8 @@ class preconditioned_operator final {
     std::normal_distribution<real> normal(0.0, 1.0);
     num::mat probe(n, count, 0.0);
     for (idx column = 0; column < count; ++column)
-        for (idx row = 0; row < n; ++row)
-            probe(row, column) = normal(generator);
+        for (idx j = 0; j < n; ++j)
+            probe(j, column) = normal(generator);
     return probe;
 }
 
@@ -87,7 +87,7 @@ class preconditioned_operator final {
 // With R_tilde = D R_bar D^-1 and S its symmetric part, S = K S_tilde K^T
 // for the ApproxChol factor K and S_tilde = K^-1 S K^-T, so
 //   Z_jj = || delta_j^T R_tilde^-1 K S_tilde^{1/2} ||^2,
-// estimated by the row mean square over Gaussian probes. Reversible:
+// estimated by the mean square per state over Gaussian probes. Reversible:
 // D = W = sqrt(pi) and R_tilde = S = L. Otherwise D = sqrt(r/q),
 // W = sqrt(r q) for q = Z 1 and r = Z^T 1, and W S W = (G + G^T)/2 for
 // G = diag(r) R_bar diag(q), a grounded Laplacian.
@@ -129,27 +129,27 @@ class preconditioned_operator final {
     num::mat probed(n, probes.count, 0.0);
     for (idx column = 0; column < probes.count; ++column) {
         num::vec direction(n, 0.0);
-        for (idx row = 0; row < n; ++row)
-            direction[row] = probe(row, column);
+        for (idx j = 0; j < n; ++j)
+            direction[j] = probe(j, column);
         num::vec value(n, 0.0);
         if (reversible) {
             const auto action = num::inverse_sqrt_lanczos(
                 preconditioned, direction, probes.lanczos_tolerance, probes.lanczos_steps);
             const num::vec unscaled = approximate.solve_upper(action.value);
-            for (idx row = 0; row < n; ++row)
-                value[row] = similarity[row] * unscaled[row];
+            for (idx j = 0; j < n; ++j)
+                value[j] = similarity[j] * unscaled[j];
         } else {
             const auto action = num::sqrt_lanczos(preconditioned, direction,
                                                   probes.lanczos_tolerance,
                                                   probes.lanczos_steps);
             const num::vec factored = approximate.apply_lower(action.value);
             num::vec rhs(n, 0.0);
-            for (idx row = 0; row < n; ++row)
-                rhs[row] = factored[row] / congruence[row];
+            for (idx j = 0; j < n; ++j)
+                rhs[j] = factored[j] / congruence[j];
             value = num::solve(*scaled_factor, rhs);
         }
-        for (idx row = 0; row < n; ++row)
-            probed(row, column) = value[row];
+        for (idx j = 0; j < n; ++j)
+            probed(j, column) = value[j];
     }
     return num::hutchinson_row_mean_square(probed);
 }

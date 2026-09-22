@@ -32,19 +32,19 @@ class subnetwork {
     [[nodiscard]] const sweep_options &options() const { return options_; }
     [[nodiscard]] view<const idx> levels() const { return level_; }
 
-    // Append slot n from its total rate, its rates into existing slots, the
-    // existing slots' rates into it, and its level and stationary weight.
-    idx add(real total, view<const slot_rate> row, view<const slot_rate> column, idx level = 0,
-            real stationary = 0.0) {
+    // Append slot n from the total rate out of its state, its rates to the
+    // slots present, their rates to it, and its level and stationary weight.
+    idx add(real total, view<const slot_rate> outgoing, view<const slot_rate> incoming,
+            idx level = 0, real stationary = 0.0) {
         const idx slot = size();
         num::append(total_rate_, total);
         num::append(internal_, table<idx, real>{});
         num::append(level_, level);
         num::append(stationary_, stationary);
         num::append(generation_, next_generation_++);
-        for (const slot_rate &entry : row)
+        for (const slot_rate &entry : outgoing)
             internal_[slot][entry.slot] += entry.rate;
-        for (const slot_rate &entry : column)
+        for (const slot_rate &entry : incoming)
             internal_[entry.slot][slot] += entry.rate;
         reversible_ = reversible_ || stationary > 0.0;
         return slot;
@@ -224,7 +224,7 @@ class subnetwork {
                     *base_, generation_, current, changed.size(), diagonal_by_woodbury);
                 std::optional<woodbury> wb;
                 if (diagonal_by_woodbury || rows_by_woodbury)
-                    wb.emplace(base_->factor, row_column_delta(base_->matrix, R, changed));
+                    wb.emplace(base_->factor, low_rank_difference(base_->matrix, R, changed));
                 bool reused = false;
                 if (rows_by_woodbury)
                     reused = reuse_cached_rows(*base_, generation_, *wb, current, *updated, R,
@@ -242,7 +242,7 @@ class subnetwork {
             if (changed.size() <= options_.woodbury_cutoff)
                 try {
                     out.diagnostics.reuse_attempted = true;
-                    const woodbury wb(base_->factor, row_column_delta(base_->matrix, R, changed));
+                    const woodbury wb(base_->factor, low_rank_difference(base_->matrix, R, changed));
                     num::mat u, v;
                     current_occupations(wb, current, u, v);
                     num::vec &indicator = work_.indicator, &first_row = work_.row;

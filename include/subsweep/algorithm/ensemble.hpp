@@ -1,7 +1,7 @@
-// Walkers over a state space given by the outgoing rates of a state: a
-// callback `rates(state, visit)` calls `visit(destination, rate)` once per
-// transition out of `state`. States are their own keys, and each walker
-// records its path. A reaction network is better served by reaction.hpp,
+// An ensemble of walkers over a state space given by the outgoing rates of
+// a state: a callback `rates(state, visit)` calls `visit(destination, rate)`
+// once per transition out of `state`. States are their own keys, and each
+// walker records its path. A reaction network is better served by reaction.hpp,
 // which knows its predecessors; this one scans the states present to find
 // the rates into a new one.
 #pragma once
@@ -27,11 +27,11 @@ struct trajectory {
 
 template <typename State, rate_matrix<State> R, typename Level = std::nullptr_t,
           typename Stationary = std::nullptr_t>
-class walkers {
+class ensemble {
   public:
     using state_type = State;
 
-    walkers(R r, State initial, idx walkers, unsigned seed = 42, Level level = nullptr,
+    ensemble(R r, State initial, idx walkers, unsigned seed = 42, Level level = nullptr,
                Stationary stationary = nullptr)
         : r_(std::move(r)), level_(level), stationary_(stationary), paths_(walkers) {
         for (idx t = 0; t < walkers; ++t) {
@@ -118,12 +118,12 @@ class walkers {
         r_(state, [&](State destination, real rate) {
             g.total_rate += rate;
             if (const auto found = slot_of_.find(destination); found != slot_of_.end())
-                num::append(g.row, found->second, rate);
+                num::append(g.outgoing, found->second, rate);
         });
         for (idx slot = 0; slot < states_.size(); ++slot)
             r_(states_[slot], [&](const State &destination, real rate) {
                 if (destination == state)
-                    num::append(g.column, slot, rate);
+                    num::append(g.incoming, slot, rate);
             });
         if constexpr (!std::is_same_v<Level, std::nullptr_t>)
             g.level = static_cast<idx>(level_(state));

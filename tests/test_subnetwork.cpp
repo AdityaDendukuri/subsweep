@@ -126,17 +126,17 @@ void replace(subnetwork &sn, idx level) {
         return sn.size();
     };
     sn.discard(slot_of_level(level));
-    array<slot_rate> row, column;
+    array<slot_rate> outgoing, incoming;
     real total = 0.0;
     for (const idx neighbor : {level - 1, level + 1}) {
         const idx slot = slot_of_level(neighbor);
         if (slot == sn.size())
             continue;
-        num::append(row, slot, 0.9 + 0.1 * static_cast<real>(neighbor));
-        num::append(column, slot, 1.3);
+        num::append(outgoing, slot, 0.9 + 0.1 * static_cast<real>(neighbor));
+        num::append(incoming, slot, 1.3);
         total += 0.9 + 0.1 * static_cast<real>(neighbor);
     }
-    sn.add(total + 0.2, row, column, level);
+    sn.add(total + 0.2, outgoing, incoming, level);
 }
 
 void test_reuse_reproduces_fresh_solves() {

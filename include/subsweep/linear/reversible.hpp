@@ -1,5 +1,5 @@
 // The reversible similarity: with H = diag(sqrt pi), H R_bar H^-1 is
-// symmetric, so a symmetric factor of it applies Z through row scalings.
+// symmetric, so a symmetric factor of it applies Z through the weights h.
 #pragma once
 
 #include "subsweep/types.hpp"
@@ -37,7 +37,7 @@ namespace subsweep::detail {
 }
 
 template <typename RightHandSide>
-void scale_rows(RightHandSide &value, const num::vec &weights, bool invert) {
+void apply_weights(RightHandSide &value, const num::vec &weights, bool invert) {
     if constexpr (std::is_same_v<RightHandSide, num::vec>) {
         for (idx i = 0; i < value.size(); ++i)
             value[i] *= invert ? 1.0 / weights[i] : weights[i];

@@ -11,7 +11,7 @@
 #include "subsweep/algorithm/ordered.hpp"
 #include "subsweep/algorithm/reaction.hpp"
 #include "subsweep/algorithm/reconstruct.hpp"
-#include "subsweep/algorithm/walkers.hpp"
+#include "subsweep/algorithm/ensemble.hpp"
 #include "subsweep/algorithm/system.hpp"
 #include "subsweep/algorithm/unordered.hpp"
 #include "subsweep/linear/factorization.hpp"

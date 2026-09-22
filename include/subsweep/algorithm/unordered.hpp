@@ -4,7 +4,7 @@
 #pragma once
 
 #include "subsweep/algorithm/reconstruct.hpp"
-#include "subsweep/algorithm/walkers.hpp"
+#include "subsweep/algorithm/ensemble.hpp"
 #include "stochastic/categorical.hpp"
 #include "stochastic/rng.hpp"
 #include <algorithm>

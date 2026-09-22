@@ -45,9 +45,9 @@ struct oregonator_system {
             const real rate = propensity(x, r);
             g.total_rate += rate;
             if (const auto found = slot_of.find(successor(x, r)); rate > 0.0 && found != slot_of.end())
-                num::append(g.row, found->second, rate);
+                num::append(g.outgoing, found->second, rate);
             if (const auto found = slot_of.find(predecessor(x, r)); found != slot_of.end())
-                num::append(g.column, found->second, propensity(predecessor(x, r), r));
+                num::append(g.incoming, found->second, propensity(predecessor(x, r), r));
         }
         slot_of.emplace(x, g.slot);
         num::append(states, x);

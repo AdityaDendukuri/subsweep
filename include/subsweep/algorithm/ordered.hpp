@@ -2,7 +2,7 @@
 // shared subnetwork per sweep, each sampling its own exit.
 #pragma once
 
-#include "subsweep/algorithm/walkers.hpp"
+#include "subsweep/algorithm/ensemble.hpp"
 #include "subsweep/algorithm/system.hpp"
 #include "subsweep/sweep/subnetwork.hpp"
 #include "stochastic/categorical.hpp"
@@ -201,7 +201,7 @@ array<array<real>> ordered_subsweep(S &s, subnetwork &sn, array<idx> walker_slot
 // One system's walkers from its initial state, as labeled trajectories.
 template <typename State, typename R, typename Level, typename Stationary>
 [[nodiscard]] array<trajectory<State>>
-ordered_paths(walkers<State, R, Level, Stationary> &s, const sweep_options &options,
+ordered_paths(ensemble<State, R, Level, Stationary> &s, const sweep_options &options,
               real initial_time, real final_time, unsigned seed = 42,
               run_diagnostics *diagnostics = nullptr) {
     subnetwork sn(options);
