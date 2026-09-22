@@ -7,6 +7,7 @@
 // barrier both methods leave the U basin at the same rate, and the sweep
 // does it with orders of magnitude fewer events.
 #include "common/models.hpp"
+#include "common/rate_matrix.hpp"
 #include "common/summary.hpp"
 #include "ssa/ssa.hpp"
 #include "subsweep/subsweep.hpp"
@@ -19,110 +20,34 @@ using namespace subsweep::examples;
 struct by_u_count {
     idx operator()(const state &x) const { return static_cast<idx>(x[0]); }
 };
-using toggle_ensemble = reaction_ensemble<markov_reactions<by_u_count>>;
+// Algorithm 1. The library computes the first-exit laws, while the returned
+// trajectories retain walker identity and the conditional-mean sweep times.
+std::pair<array<conditional_expected_time_trajectory<state>>, real>
+run_ensemble(const reaction_problem &m, idx walkers, const options &settings, real final_time,
+             unsigned seed) {
+    const auto rates = reaction_rate_matrix(m.system, m.rates);
+    auto paths =
+        ordered_expected_time_trajectories(rates, m.initial, walkers, final_time, settings,
+                                           matrix_structure<state>{.level = by_u_count{}}, seed);
 
-// Algorithm 1: each sweep solves one subnetwork for all the distinct slots
-// the walkers occupy, and every walker samples its own exit from the row it
-// shares. Returns the paths and the mean number of distinct slots per sweep.
-std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_problem &m, idx walkers,
-                                                       const sweep_options &options,
-                                                       real final_time, unsigned seed) {
-    toggle_ensemble sys(reactions_of(m, by_u_count{}), walkers, seed);
-    subnetwork sn(options);
-    const idx start = admit(sn, sys.place(m.initial));
-
-    array<idx> at(walkers, start);
-    array<real> time(walkers, 0.0);
-    array<trajectory<state>> paths(walkers);
-    for (trajectory<state> &path : paths) {
-        num::append(path.times, 0.0);
-        num::append(path.states, m.initial);
+    idx total_distinct = 0, sweep_count = 0, most_sweeps = 0;
+    for (const auto &path : paths) {
+        most_sweeps = std::max(most_sweeps, path.sweeps());
     }
-
-    sweep_solution solution;
-    real distinct = 0.0;
-    idx sweeps = 0;
-    while (sweeps < options.maximum_sweeps) {
-        // The distinct slots the unfinished walkers occupy, with how many
-        // walkers sit at each: the current states of this sweep.
-        array<idx> current, counts;
-        table<idx, idx> current_index;
-        for (idx w = 0; w < walkers; ++w) {
-            if (time[w] >= final_time || sn.total_rate(at[w]) <= 0.0)
-                continue;
-            const auto [entry, added] = current_index.emplace(at[w], current.size());
-            if (added) {
-                num::append(current, at[w]);
-                num::append(counts, idx(0));
+    for (idx sweep = 0; sweep < most_sweeps; ++sweep) {
+        key_set<state> current_states;
+        for (const auto &path : paths) {
+            if (sweep < path.sweeps()) {
+                current_states.insert(path.states[sweep]);
             }
-            ++counts[entry->second];
         }
-        if (current.empty())
-            break;
-        distinct += static_cast<real>(current.size());
-        ++sweeps;
-
-        // Grow one layer around the current states.
-        for (idx slot : current)
-            sys.expand(slot, [&](const grown_state &g) { admit(sn, g); });
-
-        // One solve for the whole ensemble: the occupations U = EZ and V = EZ^2 of
-        // the distinct current slots, weighted by the walker counts.
-        sn.solve(current, counts, solution);
-
-        // Each walker draws its own pre-exit slot and mean duration from the
-        // row it shares, then enters a state outside this subnetwork.
-        for (idx w = 0; w < walkers; ++w) {
-            if (!current_index.contains(at[w]) || time[w] >= final_time)
-                continue;
-            const auto [pre_exit, mean_duration] =
-                solution.sample_pre_exit_from(at[w], sys.random(w));
-            if (!(mean_duration > 0.0) || time[w] + mean_duration >= final_time) {
-                time[w] = final_time;
-                continue;
-            }
-            time[w] += mean_duration;
-            at[w] = admit(sn, sys.enter(w, pre_exit, solution.subnetwork_size()));
-            num::append(paths[w].times, time[w]);
-            num::append(paths[w].states, sys.state(at[w]));
-        }
-
-        // Shed back to capacity with the scores of the sweep just solved.
-        // The expected-visits rule scores slot j by the number of jumps into
-        // it before the ensemble leaves, R_jj u_j - rho_j for u = Z^T rho;
-        // many slots go at once here, so lowest_scores picks them, keeping
-        // every slot a walker occupies and breaking ties toward the highest
-        // level so that the block prefix survives. The last slot moves into
-        // each hole, so the walkers' slot numbers follow.
-        if (sn.size() > options.capacity) {
-            const num::vec u = solution.mean_occupation();
-            num::vec visits(solution.subnetwork_size(), 0.0);
-            for (idx j = 0; j < visits.size(); ++j)
-                visits[j] = sn.total_rate(j) * u[j] - solution.rho[j];
-            array<idx> occupied;
-            for (idx w = 0; w < walkers; ++w)
-                num::append(occupied, at[w]);
-            array<idx> shed = lowest_scores(visits.span(), occupied,
-                                            sn.size() - options.capacity, sn.levels());
-            std::sort(shed.rbegin(), shed.rend());
-            for (idx j : shed) {
-                const idx last = sn.size() - 1;
-                sys.discard(j);
-                sn.discard(j);
-                for (idx &slot : at)
-                    if (slot == last)
-                        slot = j;
-            }
+        if (!current_states.empty()) {
+            total_distinct += current_states.size();
+            ++sweep_count;
         }
     }
-    // A walker that reached the horizon is drawn to it; one stopped by the
-    // sweep cap ends where it stands.
-    for (idx w = 0; w < walkers; ++w)
-        if (time[w] >= final_time) {
-            num::append(paths[w].times, final_time);
-            num::append(paths[w].states, paths[w].states.back());
-        }
-    return {paths, distinct / static_cast<real>(std::max<idx>(sweeps, 1))};
+    return {std::move(paths),
+            static_cast<real>(total_distinct) / static_cast<real>(std::max<idx>(sweep_count, 1))};
 }
 
 namespace {
@@ -140,7 +65,8 @@ array<markovkit::trajectory> ssa_paths(const reaction_problem &m, idx paths, uns
 }
 
 // The physical time the paths of an ensemble have reached, on average.
-template <typename Paths> real mean_time_reached(const Paths &paths) {
+template <typename Paths>
+real mean_time_reached(const Paths &paths) {
     real total = 0.0;
     for (const auto &path : paths)
         total += path.times.back() / static_cast<real>(paths.size());
@@ -148,7 +74,8 @@ template <typename Paths> real mean_time_reached(const Paths &paths) {
 }
 
 // How many paths left the U basin, and what they cost.
-template <typename Paths> idx escaped(const Paths &paths) {
+template <typename Paths>
+idx escaped(const Paths &paths) {
     idx count = 0;
     for (const auto &path : paths) {
         int highest = 0;
@@ -159,7 +86,8 @@ template <typename Paths> idx escaped(const Paths &paths) {
     return count;
 }
 
-template <typename Paths> idx transitions(const Paths &paths) {
+template <typename Paths>
+idx transitions(const Paths &paths) {
     idx total = 0;
     for (const auto &path : paths)
         total += path.states.size() - 1;
@@ -170,14 +98,12 @@ template <typename Paths> idx transitions(const Paths &paths) {
 
 int main() {
     const reaction_problem high = toggle_switch(0.20, {17, 1}), low = toggle_switch(0.08, {7, 1});
-    const sweep_options coarse{.capacity = 600,
-                               .tolerance = 1e-12,
-                               .maximum_sweeps = 100000,
-                               .regime = solve_regime::block};
-    const sweep_options fine{.capacity = 250,
-                             .tolerance = 1e-12,
-                             .maximum_sweeps = 100000,
-                             .regime = solve_regime::block};
+    options coarse{.capacity = 600, .regime = computational_regime::block_tridiagonal};
+    coarse.tuning.negligible_rate = 1e-12;
+    coarse.tuning.sweep_limit = 100000;
+    options fine{.capacity = 250, .regime = computational_regime::block_tridiagonal};
+    fine.tuning.negligible_rate = 1e-12;
+    fine.tuning.sweep_limit = 100000;
 
     // Every path is drawn, so the panels of a row are the same ensemble size
     // sampled two ways.
@@ -191,8 +117,8 @@ int main() {
     phase_panel(high_ssa, walkers, "SSA trajectories", "#e67e22", high.initial, 76.0, 83.0, 105.0,
                 "High barrier (s=0.20): SSA");
     num::plt::next();
-    phase_panel(high_sweep, walkers, "Ordered subsweep trajectories", "#2980b9", high.initial,
-                76.0, 83.0, 105.0, "High barrier (s=0.20): ordered subsweep");
+    phase_panel(high_sweep, walkers, "Ordered subsweep trajectories", "#2980b9", high.initial, 76.0,
+                83.0, 105.0, "High barrier (s=0.20): ordered subsweep");
     num::plt::next();
     phase_panel(low_ssa, walkers, "SSA trajectories", "#e67e22", low.initial, 30.5, 33.5, 45.0,
                 "Low barrier (s=0.08): SSA");
@@ -213,14 +139,14 @@ int main() {
     // which is the number of rows one solve produces for all m walkers.
     array<real> counts, fractions;
     for (idx m : {10, 20, 50, 100, 250, 500, 1000}) {
-        sweep_options options = fine;
-        options.capacity = std::max<idx>(300, m + 100);
-        options.maximum_sweeps = 15;
-        const real distinct = run_ensemble(low, m, options, 15.0, 42).second;
+        options settings = fine;
+        settings.capacity = std::max<idx>(300, m + 100);
+        settings.tuning.sweep_limit = 15;
+        const real distinct = run_ensemble(low, m, settings, 15.0, 42).second;
         num::append(counts, static_cast<real>(m));
         num::append(fractions, distinct / static_cast<real>(m));
-        std::cout << "walkers " << m << ": distinct current slots per sweep / walkers = "
-                  << fractions.back() << '\n';
+        std::cout << "walkers " << m
+                  << ": distinct current slots per sweep / walkers = " << fractions.back() << '\n';
     }
     num::plt::subplot(1, 1);
     num::plt::plot(counts, fractions, "Distinct current slots / walkers",
@@ -237,21 +163,21 @@ int main() {
     // ensemble is still in the initial transient and the swept ensemble has
     // covered the horizon.
     constexpr idx budget = 300;
-    sweep_options capped = coarse;
-    capped.maximum_sweeps = budget;
+    options capped = coarse;
+    capped.tuning.sweep_limit = budget;
     const auto ssa_capped = ssa_paths(high, walkers, 1, budget);
     const auto sweep_capped = run_ensemble(high, walkers, capped, final_time, 8).first;
     num::plt::subplot(1, 3);
-    phase_panel(ssa_capped, walkers, "SSA trajectories", "#e67e22", high.initial, 76.0, 83.0,
-                105.0, "SSA after 300 reaction events");
+    phase_panel(ssa_capped, walkers, "SSA trajectories", "#e67e22", high.initial, 76.0, 83.0, 105.0,
+                "SSA after 300 reaction events");
     num::plt::next();
     phase_panel(sweep_capped, walkers, "Ordered subsweep trajectories", "#2980b9", high.initial,
                 76.0, 83.0, 105.0, "Ordered subsweep after 300 exits");
     num::plt::next();
     array<real> budgets, ssa_reached, sweep_reached;
     for (const idx events : {idx(100), idx(300), idx(1000), idx(3000), idx(10000), idx(30000)}) {
-        sweep_options at_budget = coarse;
-        at_budget.maximum_sweeps = events;
+        options at_budget = coarse;
+        at_budget.tuning.sweep_limit = events;
         num::append(budgets, static_cast<real>(events));
         num::append(ssa_reached, mean_time_reached(ssa_paths(high, walkers, 1, events)));
         num::append(sweep_reached,

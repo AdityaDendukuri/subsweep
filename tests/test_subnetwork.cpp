@@ -1,203 +1,167 @@
-// The subnetwork: grow and discard keep R_bar consistent, the first-exit
-// quantities match their definitions, and reuse across sweeps reproduces
-// fresh solves.
+/// @file tests/test_subnetwork.cpp
+/// @brief Immutable restrictions, arbitrary selectors, and the three regimes.
+
 #include "check.hpp"
-#include "fixtures.hpp"
-#include "container/matrix_expr.hpp"
-#include <cstdio>
+#include "models.hpp"
+#include "stats/selection.hpp"
+#include <limits>
+
+using namespace subsweep;
+using namespace fixtures;
 
 namespace {
 
-using namespace subsweep;
-using fixtures::with_regime;
-constexpr idx order = 24;
+template <typename Rates>
+auto on_states(const Rates &rates, array<counts> states,
+               matrix_structure<counts> structure = {}) {
+    return restrict_to(rates, std::move(states), std::move(structure));
+}
 
-// The dense inverse Z = R_bar^-1 by basis solves.
-num::mat inverse(const subnetwork &sn) {
-    const factorization f = sn.factor();
-    return f.solve(num::identity(sn.size()));
+table<std::string, real> entries_of(const restriction<counts> &local) {
+    const num::spmat &R = local.matrix();
+    table<std::string, real> result;
+    for (idx row = 0; row < local.size(); ++row) {
+        for (idx entry = R.row_ptr()[row]; entry < R.row_ptr()[row + 1]; ++entry) {
+            const idx column = R.col_idx()[entry];
+            const std::string key = std::to_string(local.state(row)[0]) + "->" +
+                                    std::to_string(local.state(column)[0]);
+            result[key] += R.values()[entry];
+        }
+    }
+    return result;
+}
+
+real worst_difference(const num::mat &a, const num::mat &b) {
+    real worst = 0.0;
+    for (idx row = 0; row < a.rows(); ++row) {
+        for (idx column = 0; column < a.cols(); ++column) {
+            const real scale = std::max({1.0, std::abs(a(row, column)), std::abs(b(row, column))});
+            worst = std::max(worst, std::abs(a(row, column) - b(row, column)) / scale);
+        }
+    }
+    return worst;
 }
 
 } // namespace
 
-void test_discard_moves_the_last_slot() {
-    subnetwork sn = fixtures::birth_death(6, {});
-    const num::mat before = num::dense(sn.matrix());
-    sn.discard(2);
-    check::that(sn.size() == 5, "one slot fewer");
-    const num::mat after = num::dense(sn.matrix());
-    const array<idx> old_of{0, 1, 5, 3, 4};
-    for (idx i = 0; i < 5; ++i)
-        for (idx j = 0; j < 5; ++j)
-            check::close(after(i, j), before(old_of[i], old_of[j]), "R_bar after discard");
-    check::that(sn.levels()[2] == 5, "the level moved with the slot");
-    check::done("discard moves the last slot into the hole");
-}
-
-void test_pre_exit_distribution_and_duration_match_their_definitions() {
-    subnetwork sn = fixtures::birth_death(order, {});
-    const num::mat z = inverse(sn);
-    const num::vec w = sn.exit_rates();
-    const array<idx> current{0, 3, 4, 8}, counts{1, 2, 1, 3};
-    const sweep_solution solution = sn.solve(current, counts);
-    for (idx k = 0; k < current.size(); ++k) {
-        const num::vec beta = solution.pre_exit_distribution(k);
-        real total = 0.0;
-        for (idx j = 0; j < order; ++j) {
-            check::close(solution.occupation(k, j), z(current[k], j), "U = EZ", 1e-11);
-            real z2 = 0.0;
-            for (idx l = 0; l < order; ++l)
-                z2 += z(current[k], l) * z(l, j);
-            check::close(solution.second_occupation(k, j), z2, "V = EZ^2", 1e-10);
-            check::close(beta[j], w[j] * z(current[k], j), "beta_k(j) = w_j U(k,j)", 1e-11);
-            total += beta[j];
-        }
-        check::close(total, 1.0, "the pre-exit distribution is normalized", 1e-11);
-        for (idx j : {idx(0), idx(order - 1)})
-            check::close(solution.conditional_mean_duration(k, j),
-                         solution.second_occupation(k, j) / solution.occupation(k, j),
-                         "the conditional mean duration is V/U", 1e-12);
-        const sweep_solution alone = sn.solve(array<idx>{current[k]}, array<idx>{1});
-        for (idx j = 0; j < order; ++j)
-            check::close(alone.occupation(0, j), solution.occupation(k, j), "grouped rows", 1e-12);
+void test_restriction_is_independent_of_selection_order() {
+    const auto rates = birth_death(1.5, 0.5);
+    const auto forward = entries_of(on_states(rates, {counts{0}, counts{1}, counts{2}}));
+    const auto reverse = entries_of(on_states(rates, {counts{2}, counts{1}, counts{0}}));
+    check::that(forward.size() == reverse.size(), "order: same number of entries");
+    for (const auto &[entry, value] : forward) {
+        check::close(reverse.at(entry), value, "order: entry " + entry);
     }
-    check::close(solution.rho[3], 2.0 / 7.0, "rho is the walker fraction", 1e-15);
-    check::done("the pre-exit distribution, the durations, and the grouped rows match their definitions");
+    check::done("restriction is independent of selection order");
 }
 
-void test_scores_match_their_definitions() {
-    using namespace num::ops;
-    for (const solve_regime regime : {solve_regime::dense, solve_regime::block}) {
-        subnetwork sn = fixtures::birth_death(order, with_regime(regime, shedding_rule::cut_time));
-        const num::mat z = inverse(sn);
-        num::vec rho(order, 0.0);
-        rho[5] = 0.25;
-        rho[9] = 0.75;
-        const num::vec u = num::transpose(z) * rho;
-        const num::vec q = z * num::vec(order, 1.0);
-        const num::vec scores = sn.scores(rho);
-        for (idx j = 0; j < order; ++j)
-            check::close(scores[j], u[j] * q[j] / z(j, j), "cut-time loss u_j q_j / Z_jj", 1e-10);
-        // Exactness of the loss: removing j changes the mean exit time by the score.
-        const idx j = 14;
-        subnetwork without = fixtures::birth_death(order, with_regime(regime));
-        without.discard(j);
-        num::vec rho_without(order - 1, 0.0);
-        for (idx i = 0; i < order - 1; ++i)
-            rho_without[i] = rho[i];
-        rho_without[j] = rho[order - 1];
-        const num::mat z_without = inverse(without);
-        const num::vec q_without = z_without * num::vec(order - 1, 1.0);
-        const num::vec u_without = num::transpose(z_without) * rho_without;
-        real before = 0.0, after = 0.0;
-        for (idx i = 0; i < order; ++i)
-            before += rho[i] * q[i];
-        for (idx i = 0; i < order - 1; ++i)
-            after += rho_without[i] * q_without[i];
-        check::close(before - after, scores[j], "the cut-time loss is exact", 1e-9);
+void test_restriction_records_the_exterior_boundary() {
+    const auto local = on_states(pure_birth(3.0), {counts{0}, counts{1}});
+    check::that(local.boundary(0).empty(), "boundary: the first row stays inside");
+    check::that(local.boundary(1).size() == 1, "boundary: the last row has one exit");
+    check::that(local.boundary(1).front().destination == counts{2},
+                "boundary: the exit reaches state 2");
+    check::close(local.boundary(1).front().rate, 3.0, "boundary: the exit rate is retained");
+    check::done("restriction records the exterior boundary");
+}
 
-        subnetwork visits = fixtures::birth_death(order, with_regime(regime));
-        const num::vec expected = visits.scores(rho);
-        for (idx i = 0; i < order; ++i)
-            check::close(expected[i], visits.total_rate(i) * u[i] - rho[i],
-                         "expected visits R_jj u_j - rho_j", 1e-10);
+void test_duplicate_selected_states_are_combined() {
+    const auto local = on_states(pure_birth(1.0), {counts{0}, counts{1}, counts{0}});
+    check::that(local.size() == 2, "duplicates: one row per distinct state");
+    check::that(*local.find(counts{0}) == 0, "duplicates: first occurrence determines order");
+    check::done("duplicate selected states are combined");
+}
+
+void test_three_regimes_compute_the_same_law() {
+    const auto rates = birth_death(1.4, 0.7);
+    array<counts> states;
+    for (int x = 0; x < 10; ++x) {
+        states.push_back(counts{x});
     }
-    check::done("both shedding scores match their definitions");
+    matrix_structure<counts> structure{
+        .level = [](const counts &x) { return static_cast<idx>(x[0]); }};
+    const auto local = on_states(rates, states, structure);
+    const idx start = *local.find(counts{4});
+    const array<idx> current{start}, one{1};
+
+    dense_solver dense;
+    block_tridiagonal_solver block;
+    sparse_solver sparse;
+    const auto reference = solve_first_exit(local, current, one, dense);
+    const auto by_block = solve_first_exit(local, current, one, block);
+    const auto by_sparse = solve_first_exit(local, current, one, sparse);
+    check::close(worst_difference(by_block.occupation, reference.occupation), 0.0,
+                 "regimes: block equals dense", 1e-10);
+    check::close(worst_difference(by_sparse.occupation, reference.occupation), 0.0,
+                 "regimes: sparse equals dense", 1e-10);
+    check::done("three regimes compute the same law");
 }
 
-void test_lowest_scores_break_ties_toward_the_highest_level() {
-    const array<real> scores{0.0, 0.0, 0.5, 0.0, 0.2};
-    const array<idx> levels{3, 1, 0, 3, 2};
-    const array<idx> chosen = lowest_scores(scores, array<idx>{0}, 2, levels);
-    check::that(chosen.size() == 2 && chosen[0] == 3 && chosen[1] == 1,
-                "highest level first among ties, protected slots excluded");
-    const array<idx> plain = lowest_scores(scores, {}, 3);
-    check::that(plain[0] == 0 && plain[1] == 1 && plain[2] == 3, "index order without levels");
-    check::done("lowest scores select by score, then level, then index");
+void test_block_solver_owns_the_permutation() {
+    const auto rates = birth_death(1.2, 0.8);
+    matrix_structure<counts> structure{
+        .level = [](const counts &x) { return static_cast<idx>(x[0]); }};
+    const auto local = on_states(
+        rates, {counts{3}, counts{0}, counts{5}, counts{2}, counts{1}, counts{4}}, structure);
+    const idx start = *local.find(counts{2});
+    const array<idx> current{start}, one{1};
+    dense_solver dense;
+    block_tridiagonal_solver block;
+    const auto expected = solve_first_exit(local, current, one, dense);
+    const auto permuted = solve_first_exit(local, current, one, block);
+    check::close(worst_difference(permuted.occupation, expected.occupation), 0.0,
+                 "permutation: answers return in natural state order", 1e-10);
+    check::done("block workspace owns the permutation");
 }
 
-// Replace the state at level `level` by one with different rates to the
-// same neighbors, as a sweep's discard and grow would.
-void replace(subnetwork &sn, idx level) {
-    const auto slot_of_level = [&](idx wanted) {
-        for (idx j = 0; j < sn.size(); ++j)
-            if (sn.levels()[j] == wanted)
-                return j;
-        return sn.size();
-    };
-    sn.discard(slot_of_level(level));
-    array<slot_rate> outgoing, incoming;
-    real total = 0.0;
-    for (const idx neighbor : {level - 1, level + 1}) {
-        const idx slot = slot_of_level(neighbor);
-        if (slot == sn.size())
-            continue;
-        num::append(outgoing, slot, 0.9 + 0.1 * static_cast<real>(neighbor));
-        num::append(incoming, slot, 1.3);
-        total += 0.9 + 0.1 * static_cast<real>(neighbor);
+void test_reversible_annotation_changes_only_the_factorization() {
+    const real up = 1.3, down = 0.8;
+    const auto rates = birth_death(up, down);
+    array<counts> states;
+    for (int x = 0; x < 9; ++x) {
+        states.push_back(counts{x});
     }
-    sn.add(total + 0.2, outgoing, incoming, level);
+    const auto plain = on_states(rates, states);
+    const auto reversible = on_states(
+        rates, states,
+        matrix_structure<counts>{.reversible_weight = [=](const counts &x) {
+                                return birth_death_measure(x, up, down);
+                            }});
+    const array<idx> current{3}, one{1};
+    dense_solver first, second;
+    const auto without = solve_first_exit(plain, current, one, first);
+    const auto with = solve_first_exit(reversible, current, one, second);
+    check::close(worst_difference(with.occupation, without.occupation), 0.0,
+                 "reversible: the first-exit law is unchanged", 1e-10);
+    check::done("reversible annotation changes only the factorization");
 }
 
-void test_reuse_reproduces_fresh_solves() {
-    for (const solve_regime regime : {solve_regime::dense, solve_regime::block}) {
-        for (const shedding_rule rule : {shedding_rule::expected_visits, shedding_rule::cut_time}) {
-            sweep_options options = with_regime(regime, rule);
-            options.capacity = order;
-            options.woodbury_cutoff = 4;
-            subnetwork reused = fixtures::birth_death(order, options);
-            options.reuse_factors = false;
-            subnetwork fresh = fixtures::birth_death(order, options);
-            const array<idx> current{2, 9, 12, 20, 22}, counts{1, 1, 1, 2, 1};
-            (void)reused.solve(current, counts);
-            for (subnetwork *sn : {&reused, &fresh}) {
-                replace(*sn, 15);
-                replace(*sn, 6);
-            }
-            const sweep_solution a = reused.solve(current, counts), b = fresh.solve(current, counts);
-            check::that(a.diagnostics.reuse_attempted, "reuse was attempted");
-            check::that(a.diagnostics.reuse_accepted, "reuse was accepted");
-            check::that(a.diagnostics.changed_state_slots == 3, "three slots changed");
-            if (regime == solve_regime::block)
-                check::that(a.diagnostics.reused_prefix_states == 6, "levels before 6 are reused");
-            for (idx k = 0; k < current.size(); ++k)
-                for (idx j = 0; j < order; ++j) {
-                    check::close(a.occupation(k, j), b.occupation(k, j), "reused U", 1e-10);
-                    check::close(a.second_occupation(k, j), b.second_occupation(k, j),
-                                 "reused V", 1e-9);
-                }
-            const num::vec sa = reused.scores(a), sb = fresh.scores(b);
-            for (idx j = 0; j < order; ++j)
-                check::close(sa[j], sb[j], "reused scores", 1e-9);
-            // One more replacement: the block regime updates the cached rows
-            // by the Woodbury identity rather than solving them again.
-            for (subnetwork *sn : {&reused, &fresh})
-                replace(*sn, 17);
-            const sweep_solution c = reused.solve(current, counts), d = fresh.solve(current, counts);
-            check::that(c.diagnostics.reuse_accepted, "reuse was accepted again");
-            if (regime == solve_regime::block)
-                check::that(c.diagnostics.reused_occupations == 5, "cached rows were updated");
-            for (idx k = 0; k < current.size(); ++k)
-                for (idx j = 0; j < order; ++j) {
-                    check::close(c.occupation(k, j), d.occupation(k, j), "cached U", 1e-10);
-                    check::close(c.second_occupation(k, j), d.second_occupation(k, j), "cached V",
-                                 1e-9);
-                }
-            const sweep_solution again = reused.solve(array<idx>{2, 20}, array<idx>{1, 1});
-            check::that(again.diagnostics.reuse_accepted, "an unchanged subnetwork reuses");
-            if (regime == solve_regime::block)
-                check::that(again.diagnostics.changed_state_slots == 0, "the base is current");
-        }
-    }
-    check::done("dense Woodbury and block suffix reuse reproduce fresh solves");
+void test_scores_can_be_filtered_by_the_caller() {
+    const auto rates = random_walk(0.0);
+    const auto subnetwork = on_states(
+        rates, {counts{0}, counts{-1}, counts{1}, counts{-2}, counts{2}});
+    num::vec rho(subnetwork.size(), 0.0);
+    const idx current = *subnetwork.find(counts{0});
+    rho[current] = 1.0;
+    dense_solver solver;
+    const first_exit_law exit = solve_first_exit(subnetwork, std::move(rho), solver);
+    num::vec scores = expected_visit_scores(subnetwork.total_rates(), exit);
+    scores[current] = std::numeric_limits<real>::infinity();
+    const array<idx> removed = num::smallest_indices(view<const real>(scores), 2);
+    check::that(removed.size() == 2, "filtering: caller selected two rows");
+    check::that(std::find(removed.begin(), removed.end(), current) == removed.end(),
+                "filtering: caller protected the current row");
+    check::done("scores can be filtered by the caller");
 }
 
 int main() {
-    std::printf("subsweep subnetwork\n");
-    test_discard_moves_the_last_slot();
-    test_pre_exit_distribution_and_duration_match_their_definitions();
-    test_scores_match_their_definitions();
-    test_lowest_scores_break_ties_toward_the_highest_level();
-    test_reuse_reproduces_fresh_solves();
-    return check::report("subsweep subnetwork");
+    std::printf("subnetwork\n");
+    test_restriction_is_independent_of_selection_order();
+    test_restriction_records_the_exterior_boundary();
+    test_duplicate_selected_states_are_combined();
+    test_three_regimes_compute_the_same_law();
+    test_block_solver_owns_the_permutation();
+    test_reversible_annotation_changes_only_the_factorization();
+    test_scores_can_be_filtered_by_the_caller();
+    return check::report("subnetwork");
 }

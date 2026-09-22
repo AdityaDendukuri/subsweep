@@ -1,66 +1,65 @@
-// A simulation loop of one's own on the lattice system: the mean absorption
-// time from the origin, checked against q = Z 1 on the whole interior.
+// A custom user loop on a lattice, compared with one solve on the full interior.
 #include "common/lattice.hpp"
 #include <iostream>
-#include <limits>
 
 using namespace subsweep;
 using namespace subsweep::examples;
 
-// One walker from the origin to absorption. The subnetwork is the states the
-// walker has visited, so it grows by one state per sweep and one state leaves
-// when it is over capacity. There is no expansion step.
-real absorption_time(lattice_system &sys, const sweep_options &options) {
-    subnetwork sn(options);
-    idx at = admit(sn, sys.place({0, 0}));
-    sweep_solution solution;
-    real time = 0.0;
-    while (sn.total_rate(at) > 0.0) {
-        sn.solve(array<idx>{at}, array<idx>{1}, solution);
-        const auto [pre_exit, mean_duration] = solution.sample_pre_exit_from(at, sys.random);
-        time += mean_duration;
-        at = admit(sn, sys.enter(0, pre_exit, solution.subnetwork_size()));
+real absorption_time(const lattice_rates &rates, options settings, unsigned seed) {
+    block_tridiagonal_solver workspace;
+    num::rng random(seed);
+    site current{0, 0};
+    real elapsed = 0.0;
 
-        // The expected-visits rule: a walker distributed as rho jumps into
-        // slot j about R_jj u_j - rho_j times before it leaves, for
-        // u = Z^T rho. Drop the slot that is visited least, never the
-        // walker's own and never one added after the solve.
-        if (sn.size() > options.capacity) {
-            const num::vec u = solution.mean_occupation();
-            idx lowest = solution.subnetwork_size();
-            real least_visits = std::numeric_limits<real>::infinity();
-            for (idx j = 0; j < solution.subnetwork_size(); ++j) {
-                const real visits = sn.total_rate(j) * u[j] - solution.rho[j];
-                if (j != at && visits < least_visits) {
-                    least_visits = visits;
-                    lowest = j;
-                }
-            }
-            sys.discard(lowest);
-            sn.discard(lowest);
-            if (at == sn.size()) // the last slot moved into the hole
-                at = lowest;
-        }
+    while (total_rate(rates, current) > 0.0) {
+        const matrix_structure<site> structure{
+            .level = [](const site &x) { return static_cast<idx>(norm(x)); },
+        };
+        array<site> states =
+            enumerate_states(rates, array<site>{current}, settings.enumeration_depth);
+        const restriction<site> subnetwork = restrict_to(rates, std::move(states), structure);
+        const array<idx> initial_rows{*subnetwork.find(current)}, walker_counts{1};
+        const first_exit_law law =
+            solve_first_exit(subnetwork, initial_rows, walker_counts, workspace, true);
+        const exit_step<site> step =
+            sample_exit_with_expected_duration(subnetwork, law, current, random);
+        elapsed += step.expected_duration;
+        current = step.first_outside;
     }
-    return time;
+    return elapsed;
 }
+
 int main() {
     constexpr int radius = 10, walkers = 1000;
-    const sweep_options options{.capacity = 40, .regime = solve_regime::block};
+    const lattice_rates rates{radius, 0.4};
+    const options settings{
+        .capacity = 40,
+        .enumeration_depth = 3,
+        .regime = computational_regime::block_tridiagonal,
+    };
+
     real mean = 0.0, square = 0.0;
-    for (int w = 0; w < walkers; ++w) {
-        lattice_system sys{radius, 0.4, num::rng(7 + w)};
-        const real time = absorption_time(sys, options);
-        mean += time / walkers, square += time * time / walkers;
+    for (int walker = 0; walker < walkers; ++walker) {
+        const real time = absorption_time(rates, settings, 7 + walker);
+        mean += time / walkers;
+        square += time * time / walkers;
     }
-    // Exact mean: the whole interior as one subnetwork, q = Z 1 at the origin.
-    lattice_system all{radius, 0.4};
-    subnetwork interior(options);
-    for (int x = -radius; x < radius; ++x)
-        for (int y = -radius; y < radius; ++y)
-            if (norm({x, y}) < radius)
-                admit(interior, all.place({x, y}));
-    const num::vec q = interior.factor().solve(num::vec(interior.size(), 1.0));
-    std::cout << "mean absorption time: " << mean << " +- " << std::sqrt((square - mean * mean) / walkers)
-              << " (subsweep), " << q[all.slot_of.at({0, 0})] << " (exact)\n";
+
+    array<site> interior;
+    for (int x = -radius + 1; x < radius; ++x) {
+        for (int y = -radius + 1; y < radius; ++y) {
+            if (norm({x, y}) < radius) {
+                interior.push_back({x, y});
+            }
+        }
+    }
+    const restriction<site> full_subnetwork = restrict_to(rates, std::move(interior));
+    dense_solver exact_workspace;
+    const array<idx> origin_rows{*full_subnetwork.find({0, 0})}, walker_counts{1};
+    const first_exit_law exact =
+        solve_first_exit(full_subnetwork, origin_rows, walker_counts, exact_workspace, true);
+
+    std::cout << "mean absorption time: " << mean << " +- "
+              << std::sqrt((square - mean * mean) / walkers) << " (subsweep), "
+              << (*exact.expected_exit_times)[origin_rows.front()] << " (full restriction)\n";
 }

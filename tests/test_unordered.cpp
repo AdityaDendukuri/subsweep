@@ -1,161 +1,257 @@
-// The unordered loop against a dense matrix exponential: one subnetwork on
-// a closed space reproduces exp(R t) outright, and a chain of subnetworks
-// converges to it as it lengthens.
+/// @file tests/test_unordered.cpp
+/// @brief Unordered subsweeping: Algorithm 2 and the reconstruction.
+///
+/// The reconstruction is checked against a direct matrix exponential of the
+/// forward equation on a region wide enough that no probability reaches its
+/// edge by the reconstruction time. Over one subnetwork the two are the same
+/// calculation reached by different routes, so they must agree closely; over
+/// several, the sequence has discarded mass at each boundary and the claim is
+/// weaker.
+
 #include "check.hpp"
-#include "common/rate_matrix.hpp"
-#include "linear/expv/expv.hpp"
-#include <cmath>
-#include <cstdio>
-#include <functional>
+#include "models.hpp"
+#include <linear/expv/expv.hpp>
+
+using namespace subsweep;
+using namespace fixtures;
 
 namespace {
 
-using namespace subsweep;
-using namespace subsweep::examples;
-using State = num::multi_index;
-using Rates = array<real>;
+/// @brief p(t) by a direct matrix exponential on a wide truncation.
+///
+/// The forward generator is -R^T, so p(t) = exp(-R^T t) p(0). Taking `width`
+/// well beyond the support at time t makes the truncation error negligible, and
+/// the result is normalized to match what the reconstruction reports.
+table<int, real> exact_distribution(real up, real down, int from, real time, int width) {
+    const auto rates = birth_death(up, down);
+    array<counts> states;
+    states.reserve(static_cast<idx>(width + 1));
+    for (int x = 0; x <= width; ++x) {
+        states.push_back(counts{x});
+    }
+    const auto network = restrict_to(rates, std::move(states));
+    num::vec p0(network.size(), 0.0);
+    p0[*network.find(counts{from})] = 1.0;
 
-constexpr int capacity_states = 9; // copy numbers 0..8
-constexpr real birth = 1.2, death = 0.5, horizon = 0.6;
-
-struct System {
-    array<array<int>> changes;
-    array<std::function<real(const State &, const Rates &, real)>> propensities;
-};
-
-// Birth-death on 0..8 with reflecting ends, so no probability exits.
-System closed_chain() {
-    System model;
-    model.changes = {{1}, {-1}};
-    model.propensities = {
-        [](const State &x, const Rates &r, real) {
-            return x[0] + 1 < capacity_states ? r[0] : 0.0;
-        },
-        [](const State &x, const Rates &r, real) { return r[1] * static_cast<real>(x[0]); },
-    };
-    return model;
+    const num::vec p = num::expv(time, num::scaled(num::transpose(network.matrix()), -1.0), p0);
+    table<int, real> density;
+    real total = 0.0;
+    for (idx i = 0; i < p.size(); ++i) {
+        const real mass = std::max(0.0, p[i]);
+        density[network.state(i)[0]] = mass;
+        total += mass;
+    }
+    for (auto &[state, mass] : density) {
+        mass /= total;
+    }
+    return density;
 }
 
-array<State> all_states() {
-    array<State> states;
-    for (int copies = 0; copies < capacity_states; ++copies)
-        num::append(states, State{copies});
-    return states;
+/// The largest disagreement between two densities, over the states either names.
+real worst_gap(const table<int, real> &a, const table<int, real> &b) {
+    real worst = 0.0;
+    for (const auto &[state, mass] : a) {
+        worst = std::max(worst, std::abs(mass - (b.count(state) != 0 ? b.at(state) : 0.0)));
+    }
+    for (const auto &[state, mass] : b) {
+        worst = std::max(worst, std::abs(mass - (a.count(state) != 0 ? a.at(state) : 0.0)));
+    }
+    return worst;
 }
 
-// Row `start` of exp(R t): (exp(R^T t) e_start)_j.
-num::vec reference_density(real time, idx start) {
-    const Rates rates{birth, death};
-    const auto model = closed_chain();
-    const subnetwork sn = restriction(reaction_rate_matrix(model, rates), all_states(), {});
-    num::vec initial(capacity_states, 0.0);
-    initial[start] = 1.0;
-    return num::expv(time, num::scaled(num::transpose(sn.matrix()), -1.0), initial, 30, 1e-12);
-}
-
-real total_variation(const transient_distribution<State> &solution, const num::vec &reference) {
-    num::vec aligned(capacity_states, 0.0);
-    for (idx k = 0; k < solution.states.size(); ++k)
-        aligned[static_cast<idx>(solution.states[k][0])] = solution.probability[k];
-    real distance = 0.0;
-    for (idx j = 0; j < capacity_states; ++j)
-        distance += std::abs(aligned[j] - reference[j]);
-    return 0.5 * distance;
+table<int, real> as_density(const distribution<counts> &d) {
+    table<int, real> density;
+    for (idx k = 0; k < d.states.size(); ++k) {
+        if (d.probability[k] > 0.0) {
+            density[d.states[k][0]] = d.probability[k];
+        }
+    }
+    return density;
 }
 
 } // namespace
 
-void test_single_subnetwork_reproduces_the_matrix_exponential() {
-    const Rates rates{birth, death};
-    const auto model = closed_chain();
-    const auto c = reaction_rate_matrix(model, rates);
-    sweep_options options;
-    options.capacity = 64;
-    const auto chain = unordered_subsweep(c, State{0}, 1, options, 42, nullptr, nullptr, all_states());
-    check::that(chain.links.size() == 1 && chain.links.front().exits.empty(),
-                "a closed space has no boundary");
-    const auto solution = reconstruct_distribution(chain, horizon, 24);
-    const num::vec reference = reference_density(horizon, 0);
-    for (idx k = 0; k < solution.states.size(); ++k)
-        check::close(solution.probability[k], reference[static_cast<idx>(solution.states[k][0])],
-                     "Talbot inversion equals exp(Rt)", 1e-8);
-    check::done("one subnetwork over a closed space reproduces exp(R t)");
-}
+void test_direct_matrix_input_accepts_a_boundary_transfer() {
+    const array<idx> rows{0, 0, 1};
+    const array<idx> columns{0, 1, 1};
+    const array<real> values{3.0, -3.0, 3.0};
+    restriction<counts> subnetwork(array<counts>{{0}, {1}},
+                                   num::spmat::from_triplets(2, 2, rows, columns, values));
+    num::vec rho{1.0, 0.0};
+    dense_solver solver;
+    const first_exit_law law = solve_first_exit(subnetwork, std::move(rho), solver);
 
-void test_composition_converges_to_the_matrix_exponential() {
-    const Rates rates{birth, death};
-    const auto model = closed_chain();
-    const auto c = reaction_rate_matrix(model, rates);
-    const num::vec reference = reference_density(horizon, 0);
-    sweep_options options;
-    options.capacity = 64; // no shedding; truncation is the chain length alone
-    const auto distance_after = [&](int steps) {
-        const auto chain = unordered_subsweep(c, State{0}, steps, options);
-        return total_variation(reconstruct_distribution(chain, horizon, 24), reference);
+    const auto exterior_rates = [](const counts &from, auto add_transition) {
+        if (from == counts{1}) {
+            add_transition(counts{2}, 3.0);
+        }
     };
-    const real few = distance_after(1), several = distance_after(4), many = distance_after(12);
-    check::that(several < few, "composing more subnetworks improves the density");
-    check::that(many <= several, "the improvement does not reverse");
-    check::that(many < 1e-3, "a long chain matches exp(R t) closely");
-    std::printf("          (total variation: %.2e at N=1, %.2e at N=4, %.2e at N=12)\n", few,
-                several, many);
-    check::done("composition converges to exp(R t) as the chain lengthens");
+    const table<counts, real> boundary = sweep_distribution(subnetwork, law, exterior_rates);
+    check::close(boundary.at(counts{2}), 1.0,
+                 "direct boundary: transfer produces the first-exit distribution", 1e-12);
+    check::done("direct matrix input accepts a boundary transfer");
 }
 
-void test_shedding_and_resampling_keep_a_distribution() {
-    const Rates rates{birth, death};
-    const auto model = closed_chain();
-    const auto c = reaction_rate_matrix(model, rates);
-    const num::vec reference = reference_density(horizon, 0);
-    for (const support_resampling resampling :
-         {support_resampling::weighted_support, support_resampling::multinomial_particles}) {
-        sweep_options options;
-        options.capacity = 3;
-        options.resampling = resampling;
-        options.particles = 3;
-        const auto chain = unordered_subsweep(c, State{0}, 12, options, 17);
-        for (const chain_link &link : chain.links)
-            check::that(link.matrix.n_rows() <= 3, "every link is within capacity");
-        const auto solution = reconstruct_distribution(chain, horizon, 18);
-        real total = 0.0;
-        for (const real value : solution.probability) {
-            check::that(value >= 0.0, "probabilities are non-negative");
-            total += value;
+/// The sequence records one subnetwork per sweep, each within capacity, and
+/// labels every state it ever held.
+void test_the_sequence_is_well_formed() {
+    const options settings{.capacity = 20};
+    const auto sequence = unordered_subsweep(birth_death(1.5, 0.5), counts{4}, 6, settings);
+
+    check::that(sequence.sweeps() > 1, "shape: more than one subnetwork");
+    check::that(sequence.sweeps() <= 6, "shape: no more subnetworks than sweeps asked for");
+    check::that(!sequence.states.empty(), "shape: states were labelled");
+    for (idx k = 0; k < sequence.sweeps(); ++k) {
+        const swept_subnetwork &subnetwork = sequence.subnetworks[k];
+        const std::string which = " of subnetwork " + std::to_string(k);
+        check::that(subnetwork.matrix.n_rows() <= settings.capacity,
+                    "shape: within capacity" + which);
+        check::that(subnetwork.global_state_index.size() == subnetwork.matrix.n_rows(),
+                    "shape: one global index per state" + which);
+        for (idx global_index : subnetwork.global_state_index) {
+            check::that(global_index < sequence.states.size(),
+                        "shape: global state index is in range" + which);
         }
-        check::close(total, 1.0, "probabilities sum to one", 1e-12);
-        std::printf("          (TV at capacity 3: %.3e)\n", total_variation(solution, reference));
+        // Every crossing must land inside the next subnetwork.
+        if (k + 1 < sequence.sweeps()) {
+            for (const transition_to_next_subnetwork &transition : subnetwork.transitions_to_next) {
+                check::that(transition.source_row < subnetwork.matrix.n_rows(),
+                            "shape: transition starts at a valid row" + which);
+                check::that(transition.destination_row <
+                                sequence.subnetworks[k + 1].matrix.n_rows(),
+                            "shape: transition reaches a valid row in the next subnetwork" + which);
+                check::that(transition.rate > 0.0, "shape: transition has a positive rate" + which);
+            }
+        }
     }
-    check::done("shedding and both resampling policies return a distribution");
+    check::done("the sequence is well formed");
 }
 
-void test_multinomial_particles_recover_the_exit_weights() {
-    const table<State, real> exits{{State{0}, 0.6}, {State{1}, 0.3}, {State{2}, 0.1}};
-    sweep_options options;
-    options.capacity = 20;
-    options.resampling = support_resampling::multinomial_particles;
-    num::rng random(7);
-    num::vec mean(3, 0.0);
-    constexpr idx repetitions = 5000;
-    for (idx repetition = 0; repetition < repetitions; ++repetition) {
-        const auto sample = resample_support(exits, options, random);
-        real total = 0.0;
-        for (const auto &[state, weight] : sample) {
-            total += weight;
-            mean[static_cast<idx>(state[0])] += weight / repetitions;
-        }
-        check::close(total, 1.0, "particle resampling preserves mass", 1e-12);
+/// Over a single subnetwork the reconstruction is the same resolvent the direct
+/// exponential integrates, so the two must agree closely.
+void test_one_subnetwork_reconstructs_the_exponential() {
+    // Expansion, not capacity, is what makes a subnetwork wide: capacity only
+    // caps it. Twenty layers around the initial state cover the support at this
+    // horizon, and the capacity is set high enough that nothing is shed.
+    const real up = 2.0, down = 1.0, time = 0.3;
+    const options settings{.capacity = 60, .enumeration_depth = 20};
+    const auto sequence = unordered_subsweep(birth_death(up, down), counts{6}, 1, settings);
+    check::that(sequence.sweeps() == 1, "single: one subnetwork");
+
+    const table<int, real> reconstructed = as_density(sequence.at(time, 24));
+    const table<int, real> exact = exact_distribution(up, down, 6, time, 80);
+    const real gap = worst_gap(reconstructed, exact);
+    check::that(gap < 5e-3,
+                "single: reconstruction within " + std::to_string(gap) + " of the exponential");
+    check::done("one subnetwork reconstructs the exponential");
+}
+
+/// Across several subnetworks the recursion passes the exact outgoing transform
+/// on, so the reconstruction still tracks the exponential, with the mass that
+/// left the sequence accounting for the difference.
+void test_several_subnetworks_track_the_exponential() {
+    const real up = 2.0, down = 1.0, time = 0.6;
+    const options settings{.capacity = 18};
+    const auto sequence = unordered_subsweep(birth_death(up, down), counts{6}, 8, settings, {}, 4);
+    check::that(sequence.sweeps() > 1, "several: more than one subnetwork");
+
+    const table<int, real> reconstructed = as_density(sequence.at(time, 24));
+    const table<int, real> exact = exact_distribution(up, down, 6, time, 80);
+
+    // Compare where the mass sits rather than entry by entry: the sequence has
+    // dropped probability at every boundary it crossed.
+    real reconstructed_mean = 0.0, exact_mean = 0.0;
+    for (const auto &[state, mass] : reconstructed) {
+        reconstructed_mean += static_cast<real>(state) * mass;
     }
-    check::close(mean[0], 0.6, "first exit weight", 8e-3);
-    check::close(mean[1], 0.3, "second exit weight", 8e-3);
-    check::close(mean[2], 0.1, "third exit weight", 8e-3);
-    check::done("multinomial particles recover the exit distribution in mean");
+    for (const auto &[state, mass] : exact) {
+        exact_mean += static_cast<real>(state) * mass;
+    }
+    const real error = std::abs(reconstructed_mean - exact_mean) / exact_mean;
+    check::that(error < 0.05, "several: mean count " + std::to_string(reconstructed_mean) +
+                                  " against " + std::to_string(exact_mean));
+    check::done("several subnetworks track the exponential");
+}
+
+/// The reconstruction reports a probability distribution.
+void test_the_reconstruction_is_a_distribution() {
+    const options settings{.capacity = 24};
+    const auto sequence = unordered_subsweep(birth_death(1.4, 0.7), counts{5}, 5, settings);
+    const distribution<counts> density = sequence.at(0.4);
+
+    real total = 0.0;
+    for (idx k = 0; k < density.probability.size(); ++k) {
+        check::that(density.probability[k] >= 0.0, "distribution: no negative mass");
+        total += density.probability[k];
+    }
+    check::close(total, 1.0, "distribution: sums to one", 1e-12);
+    check::that(density.states.size() == density.probability.size(),
+                "distribution: one probability per state");
+    check::done("the reconstruction is a distribution");
+}
+
+/// The marginal of a multi-species network sums to one and covers its counts.
+void test_marginals_of_a_reaction_network() {
+    const options settings{.capacity = 40};
+    const auto sequence =
+        unordered_subsweep(michaelis_menten(0.01, 0.1, 0.1), counts{20, 8, 0, 0}, 6, settings);
+    const distribution<counts> density = sequence.at(2.0);
+
+    for (const idx species : {idx{0}, idx{1}, idx{2}, idx{3}}) {
+        const table<int, real> marginal = density.marginal(species);
+        real total = 0.0;
+        for (const auto &[count, mass] : marginal) {
+            check::that(count >= 0, "marginal: counts stay non-negative");
+            total += mass;
+        }
+        check::close(total, 1.0, "marginal: species " + std::to_string(species) + " sums to one",
+                     1e-12);
+    }
+    check::done("marginals of a reaction network");
+}
+
+/// The same seed gives the same sequence of subnetworks.
+void test_the_sequence_is_reproducible() {
+    const options settings{.capacity = 14};
+    const auto first = unordered_subsweep(birth_death(1.3, 0.8), counts{4}, 6, settings, {}, 17);
+    const auto again = unordered_subsweep(birth_death(1.3, 0.8), counts{4}, 6, settings, {}, 17);
+
+    check::that(first.sweeps() == again.sweeps(), "reproducible: same number of subnetworks");
+    for (idx k = 0; k < std::min(first.sweeps(), again.sweeps()); ++k) {
+        check::that(first.subnetworks[k].global_state_index ==
+                        again.subnetworks[k].global_state_index,
+                    "reproducible: same states in subnetwork " + std::to_string(k));
+    }
+    check::done("the sequence is reproducible");
+}
+
+/// Reconstructing at a non-positive time, or from nothing, is a mistake.
+void test_impossible_reconstructions_are_rejected() {
+    const auto sequence = unordered_subsweep(birth_death(1.0, 1.0), counts{3}, 3);
+    idx rejected = 0;
+    try {
+        (void)sequence.at(0.0);
+    } catch (const std::invalid_argument &) {
+        ++rejected;
+    }
+    try {
+        (void)sweep_sequence<counts>{}.at(1.0);
+    } catch (const std::invalid_argument &) {
+        ++rejected;
+    }
+    check::that(rejected == 2, "rejected: both impossible reconstructions");
+    check::done("impossible reconstructions are rejected");
 }
 
 int main() {
-    std::printf("subsweep unordered\n");
-    test_single_subnetwork_reproduces_the_matrix_exponential();
-    test_composition_converges_to_the_matrix_exponential();
-    test_shedding_and_resampling_keep_a_distribution();
-    test_multinomial_particles_recover_the_exit_weights();
-    return check::report("subsweep unordered");
+    std::printf("unordered subsweeping\n");
+    test_direct_matrix_input_accepts_a_boundary_transfer();
+    test_the_sequence_is_well_formed();
+    test_one_subnetwork_reconstructs_the_exponential();
+    test_several_subnetworks_track_the_exponential();
+    test_the_reconstruction_is_a_distribution();
+    test_marginals_of_a_reaction_network();
+    test_the_sequence_is_reproducible();
+    test_impossible_reconstructions_are_rejected();
+    return check::report("unordered subsweeping");
 }

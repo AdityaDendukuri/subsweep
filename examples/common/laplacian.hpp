@@ -32,8 +32,10 @@ struct laplacian_problem {
 
 inline laplacian_problem load_laplacian(const std::string &path) {
     const auto data = num::io::read_json(path);
-    laplacian_problem p{num::io::sparse_matrix(data.at("L")), num::io::json_vector<real>(data.at("h")),
-                        num::io::json_matrix<real>(data.at("C")), {}};
+    laplacian_problem p{num::io::sparse_matrix(data.at("L")),
+                        num::io::json_vector<real>(data.at("h")),
+                        num::io::json_matrix<real>(data.at("C")),
+                        {}};
     for (idx basin = 0; basin < committor_count; ++basin)
         p.starts[basin] = num::argmax(p.laplacian.n_rows(),
                                       [&](idx state) { return p.committors[state][basin]; });
@@ -65,7 +67,8 @@ inline real conditional_survival(const num::eigen_result &eigen, idx origin, idx
     return std::clamp(numerator / denominator, 0.0, 1.0);
 }
 
-inline real sample_exit_time(const num::eigen_result &eigen, idx origin, idx exit, num::rng &random) {
+inline real sample_exit_time(const num::eigen_result &eigen, idx origin, idx exit,
+                             num::rng &random) {
     const real target = 1.0 - std::uniform_real_distribution<real>(0.0, 1.0)(random);
     real lower = 0.0, upper = 1e-16;
     while (conditional_survival(eigen, origin, exit, upper) > target)
@@ -135,8 +138,8 @@ inline curve_summary ssa_committor_means(const laplacian_problem &p, idx initial
 // current state; within a sweep the state at an observation time is drawn
 // from the bridge between entry and sampled exit.
 inline curve_summary ordered_committor_means(const laplacian_problem &p, idx initial,
-                                             const array<real> &times, idx samples,
-                                             unsigned seed, idx capacity) {
+                                             const array<real> &times, idx samples, unsigned seed,
+                                             idx capacity) {
     const auto r = laplacian_rate_matrix(p.laplacian, p.h);
     const auto pi = laplacian_stationary(p.h);
     array<curves> per_sample(samples);
@@ -150,40 +153,32 @@ inline curve_summary ordered_committor_means(const laplacian_problem &p, idx ini
             array<num::multi_index> states;
             for (idx state : window)
                 num::append(states, num::multi_index{static_cast<int>(state)});
-            const subnetwork sn = restriction(r, states, {}, nullptr, pi);
-            const factorization f = sn.factor();
-            num::vec indicator(sn.size(), 0.0);
-            indicator[0] = 1.0;
-            const num::vec u = f.solve_transpose(indicator), w = sn.exit_rates();
-            num::vec law(sn.size(), 0.0);
-            for (idx j = 0; j < sn.size(); ++j)
-                law[j] = std::max(0.0, w[j] * u[j]);
-            const idx exit = num::sample_categorical(view<const real>(law), random);
-            num::mat symmetric = num::dense(sn.matrix());
-            for (idx i = 0; i < sn.size(); ++i)
-                for (idx j = 0; j < sn.size(); ++j)
+            const restriction subnetwork =
+                restrict_to(r, states, matrix_structure<num::multi_index>{.reversible_weight = pi});
+            dense_solver workspace;
+            const idx initial_row = *subnetwork.find(num::multi_index{static_cast<int>(current)});
+            const array<idx> initial_rows{initial_row}, walker_counts{1};
+            const first_exit_law first_exit =
+                solve_first_exit(subnetwork, initial_rows, walker_counts, workspace, false);
+            const idx last_inside = first_exit.sample_last_inside(initial_row, random).last_inside;
+            num::mat symmetric = num::dense(subnetwork.matrix());
+            for (idx i = 0; i < subnetwork.size(); ++i)
+                for (idx j = 0; j < subnetwork.size(); ++j)
                     symmetric(i, j) *= p.h[window[i]] / p.h[window[j]];
             const num::eigen_result eigen = num::eig_sym(num::assume_symmetric(symmetric));
-            const real waiting = detail::sample_exit_time(eigen, 0, exit, random);
+            const real waiting = detail::sample_exit_time(eigen, initial_row, last_inside, random);
             for (; k < times.size() && times[k] < time + waiting; ++k) {
-                const num::vec left = detail::semigroup_row(eigen, times[k] - time, 0);
-                const num::vec right = detail::semigroup_row(eigen, time + waiting - times[k], exit);
-                num::vec bridge(sn.size(), 0.0);
-                for (idx s = 0; s < sn.size(); ++s)
+                const num::vec left = detail::semigroup_row(eigen, times[k] - time, initial_row);
+                const num::vec right =
+                    detail::semigroup_row(eigen, time + waiting - times[k], last_inside);
+                num::vec bridge(subnetwork.size(), 0.0);
+                for (idx s = 0; s < subnetwork.size(); ++s)
                     bridge[s] = std::max(0.0, left[s] * right[s]);
                 const idx at = window[num::sample_categorical(view<const real>(bridge), random)];
                 for (idx j = 0; j < committor_count; ++j)
                     num::append(per_sample[sample][j], p.committors[at][j]);
             }
-            array<idx> destinations;
-            array<real> rates;
-            r(states[exit], [&](const num::multi_index &destination, real rate) {
-                if (!std::count(window.begin(), window.end(), idx(destination[0]))) {
-                    num::append(destinations, idx(destination[0]));
-                    num::append(rates, rate);
-                }
-            });
-            current = destinations[num::sample_categorical(view<const real>(rates), random)];
+            current = static_cast<idx>(subnetwork.sample_first_outside(last_inside, random)[0]);
             time += waiting;
         }
     }
@@ -196,20 +191,34 @@ inline curve_summary ordered_committor_means(const laplacian_problem &p, idx ini
 inline curves unordered_committor_means(const laplacian_problem &p, idx initial,
                                         const array<real> &times, int count, idx capacity,
                                         unsigned seed) {
-    sweep_options options;
-    options.capacity = capacity;
-    options.expansion_depth = 0;
-    options.regime = solve_regime::sparse;
-    options.resampling = support_resampling::multinomial_particles;
-    array<num::multi_index> window;
-    for (idx state : laplacian_neighborhood(p.laplacian, p.h, initial, capacity))
-        num::append(window, num::multi_index{static_cast<int>(state)});
-    const auto chain = unordered_subsweep(laplacian_rate_matrix(p.laplacian, p.h),
-                                          num::multi_index{static_cast<int>(initial)}, count,
-                                          options, seed, nullptr, laplacian_stationary(p.h), window);
+    const options settings{
+        .capacity = capacity,
+        .regime = computational_regime::sparse,
+        .samples = capacity,
+    };
+    const auto rates = laplacian_rate_matrix(p.laplacian, p.h);
+    bool first_subnetwork = true;
+    auto select = [&](const array<weighted_state<num::multi_index>> &current_distribution) {
+        array<num::multi_index> states;
+        if (first_subnetwork) {
+            first_subnetwork = false;
+            for (idx state : laplacian_neighborhood(p.laplacian, p.h, initial, capacity)) {
+                states.push_back(num::multi_index{static_cast<int>(state)});
+            }
+            return states;
+        }
+        for (const auto &entry : current_distribution) {
+            states.push_back(entry.state);
+        }
+        return states;
+    };
+    sparse_solver workspace(settings.tuning.probes);
+    const auto chain = unordered_subsweep(
+        rates, num::multi_index{static_cast<int>(initial)}, count, select, workspace, settings,
+        matrix_structure<num::multi_index>{.reversible_weight = laplacian_stationary(p.h)}, seed);
     curves result;
     for (real time : times) {
-        const auto density = reconstruct_distribution(chain, time);
+        const auto density = chain.at(time);
         for (idx j = 0; j < committor_count; ++j) {
             real mean = 0.0;
             for (idx k = 0; k < density.states.size(); ++k)

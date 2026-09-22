@@ -1,4 +1,5 @@
 build/
+build-examples/
 .cache/
 .DS_Store
 *.png

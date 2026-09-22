@@ -1,155 +1,192 @@
-// The ordered loop on an ensemble: the closed-form pure-birth sweep,
-// well-formed reproducible walkers, agreement across regimes, and reuse
-// against fresh factors.
+/// @file tests/test_ordered.cpp
+/// @brief Ordered conditional-mean subsweeping and expected hitting times.
+
 #include "check.hpp"
-#include "common/rate_matrix.hpp"
-#include <cstdio>
-#include <functional>
+#include "models.hpp"
+
+using namespace subsweep;
+using namespace fixtures;
 
 namespace {
 
-using namespace subsweep;
-using namespace subsweep::examples;
-using State = num::multi_index;
-using Rates = array<real>;
-
-struct System {
-    array<array<int>> changes;
-    array<std::function<real(const State &, const Rates &, real)>> propensities;
-};
-
-System birth_death() {
-    System model;
-    model.changes = {{1}, {-1}};
-    model.propensities = {
-        [](const State &, const Rates &r, real) { return r[0]; },
-        [](const State &x, const Rates &r, real) { return r[1] * static_cast<real>(x[0]); },
-    };
-    return model;
+bool same_paths(const array<conditional_expected_time_trajectory<counts>> &a,
+                const array<conditional_expected_time_trajectory<counts>> &b,
+                const std::string &what) {
+    if (a.size() != b.size()) {
+        check::that(false, what + ": walker count");
+        return false;
+    }
+    for (idx walker = 0; walker < a.size(); ++walker) {
+        check::that(a[walker].states == b[walker].states,
+                    what + ": states of walker " + std::to_string(walker));
+        check::that(a[walker].times.size() == b[walker].times.size(),
+                    what + ": times of walker " + std::to_string(walker));
+        for (idx step = 0; step < std::min(a[walker].times.size(), b[walker].times.size());
+             ++step) {
+            check::close(a[walker].times[step], b[walker].times[step],
+                         what + ": time " + std::to_string(step), 1e-9);
+        }
+    }
+    return true;
 }
 
-const auto copy_number_level = [](const State &state) { return static_cast<idx>(state[0]); };
-
-void expect_same_walkers(const array<trajectory<State>> &a, const array<trajectory<State>> &b,
-                         const char *what) {
-    check::that(a.size() == b.size(), std::string(what) + ": walker count");
-    for (idx t = 0; t < a.size(); ++t) {
-        check::that(a[t].states == b[t].states, std::string(what) + ": states");
-        check::that(a[t].times.size() == b[t].times.size(), std::string(what) + ": sweep count");
-        for (idx step = 0; step < std::min(a[t].times.size(), b[t].times.size()); ++step)
-            check::close(a[t].times[step], b[t].times[step], std::string(what) + ": times", 1e-10);
+real reference_hitting_time(real up, real down, int from, int highest) {
+    const auto rates = birth_death(up, down);
+    array<counts> states;
+    for (int x = 1; x <= highest; ++x) {
+        states.push_back(counts{x});
     }
+    const auto local = restrict_to(rates, std::move(states));
+    const idx start = *local.find(counts{from});
+    const array<idx> current{start}, one{1};
+    dense_solver workspace;
+    const auto law = solve_first_exit(local, current, one, workspace, true);
+    return (*law.expected_exit_times)[start];
 }
 
 } // namespace
 
-void test_pure_birth_sweep_is_analytic() {
-    // Depth-1 expansion around one state gives the window {x, x+1}; pure
-    // birth traverses both before exiting, so the mean sweep is 2/lambda.
-    const real lambda = 2.5;
-    System model;
-    model.changes = {{1}};
-    model.propensities = {[](const State &, const Rates &r, real) { return r[0]; }};
-    const Rates rates{lambda};
-    const auto c = reaction_rate_matrix(model, rates);
-    sweep_options options;
-    options.capacity = 32;
-    options.maximum_sweeps = 4;
-    auto s = ensemble(c, State{0}, 1, 7u);
-    const auto path = ordered_paths(s, options, 0.0, 1e9, 7u).front();
-    check::that(path.times.size() >= 5, "four sweeps were recorded");
-    for (idx step = 1; step + 1 < path.times.size(); ++step) {
-        check::close(path.times[step] - path.times[step - 1], 2.0 / lambda, "sweep is 2/lambda",
-                     1e-12);
-        check::that(path.states[step][0] == path.states[step - 1][0] + 2,
-                    "each sweep advances two states");
-    }
-    check::done("the pure-birth sweep matches its closed form");
-}
-
-void test_walkers_are_well_formed_and_reproducible() {
-    const Rates rates{1.4, 0.3};
-    const auto model = birth_death();
-    const auto c = reaction_rate_matrix(model, rates);
-    sweep_options options;
-    options.capacity = 12; // small enough that shedding runs
-    auto s = ensemble(c, State{4}, 24, 2026u);
-    const auto paths = ordered_paths(s, options, 0.0, 6.0, 2026u);
-    check::that(paths.size() == 24, "one trajectory per walker");
+void test_mean_paths_are_well_formed() {
+    const real horizon = 2.0;
+    const auto paths = ordered_expected_time_trajectories(birth_death(1.0, 0.4), counts{3}, 8,
+                                                          horizon, options{.capacity = 20});
+    check::that(paths.size() == 8, "shape: one path per walker");
     for (const auto &path : paths) {
-        check::that(path.times.size() == path.states.size() && !path.times.empty(),
-                    "each recorded time has a state");
-        check::close(path.times.front(), 0.0, "starts at the initial time");
-        check::that(path.states.front() == State{4}, "starts at the initial state");
-        check::close(path.times.back(), 6.0, "ends at the final time");
-        for (idx step = 1; step < path.times.size(); ++step)
-            check::that(path.times[step] >= path.times[step - 1] && path.states[step][0] >= 0,
-                        "times are nondecreasing and copy numbers nonnegative");
+        check::that(path.times.size() == path.states.size(), "shape: one state per time");
+        check::close(path.times.front(), 0.0, "shape: starts at zero");
+        check::close(path.times.back(), horizon, "shape: closes at the horizon");
+        check::that(path.states.front() == counts{3}, "shape: starts at the initial state");
     }
-    auto s2 = ensemble(c, State{4}, 24, 2026u);
-    expect_same_walkers(paths, ordered_paths(s2, options, 0.0, 6.0, 2026u), "same seed");
-    check::done("walkers are well formed under shedding and reproducible at a fixed seed");
+    check::done("mean paths are well formed");
 }
 
-void test_regimes_sample_the_same_walkers() {
-    const Rates rates{1.4, 0.3};
-    const auto model = birth_death();
-    const auto c = reaction_rate_matrix(model, rates);
-    const auto run = [&](solve_regime regime) {
-        sweep_options options;
-        options.capacity = 16;
-        options.regime = regime;
-        options.reuse_factors = false;
-        auto s = ensemble(c, State{6}, 12, 5u, copy_number_level);
-        return ordered_paths(s, options, 0.0, 8.0, 5u);
-    };
-    const auto dense = run(solve_regime::dense);
-    expect_same_walkers(dense, run(solve_regime::block), "dense vs block");
-    expect_same_walkers(dense, run(solve_regime::sparse), "dense vs sparse");
-    check::done("the three regimes sample the same walkers from the same seed");
+void test_walkers_are_reproducible() {
+    const options settings{.capacity = 16};
+    const auto first = ordered_expected_time_trajectories(birth_death(1.2, 0.5), counts{2}, 4, 20.0,
+                                                          settings, {}, 7);
+    const auto again = ordered_expected_time_trajectories(birth_death(1.2, 0.5), counts{2}, 4, 20.0,
+                                                          settings, {}, 7);
+    (void)same_paths(first, again, "reproducible");
+    const auto other = ordered_expected_time_trajectories(birth_death(1.2, 0.5), counts{2}, 4, 20.0,
+                                                          settings, {}, 99);
+    bool differs = false;
+    for (idx walker = 0; walker < first.size(); ++walker) {
+        differs = differs || first[walker].states != other[walker].states;
+    }
+    check::that(differs, "reproducible: another seed changes the walkers");
+    check::done("walkers are reproducible");
 }
 
-void test_factor_reuse_matches_fresh_factors() {
-    // The block suffix update is exact, so its walkers agree with fresh
-    // factors under expected visits. Woodbury rows differ at round-off,
-    // which reorders ties among states far from rho, so the dense run and
-    // the cut-time rule are checked for acceptance only.
-    const Rates rates{1.4, 0.3};
-    const auto model = birth_death();
-    const auto c = reaction_rate_matrix(model, rates);
-    const auto run = [&](const sweep_options &options, run_diagnostics *diagnostics = nullptr) {
-        auto s = ensemble(c, State{20}, 96, 2027u, copy_number_level);
-        return ordered_paths(s, options, 0.0, 50.0, 2027u, diagnostics);
-    };
-    for (const shedding_rule rule : {shedding_rule::expected_visits, shedding_rule::cut_time}) {
-        for (const solve_regime regime : {solve_regime::block, solve_regime::dense}) {
-            sweep_options reused;
-            reused.capacity = 9;
-            reused.rule = rule;
-            reused.regime = regime;
-            reused.maximum_sweeps = 40;
-            auto fresh = reused;
-            fresh.reuse_factors = false;
-            run_diagnostics diagnostics;
-            const auto paths = run(reused, &diagnostics);
-            if (regime == solve_regime::block && rule == shedding_rule::expected_visits)
-                expect_same_walkers(paths, run(fresh), "block suffix reuse");
-            idx accepted = 0;
-            for (const auto &sweep : diagnostics.sweeps)
-                accepted += sweep.reuse_accepted ? 1 : 0;
-            check::that(accepted > 0, "the run reused at least one factor");
-            for (const auto &path : paths)
-                check::that(path.times.back() <= 50.0, "walkers end by the final time");
+void test_pure_birth_clock_is_exact() {
+    const real lambda = 3.0;
+    const auto path = ordered_expected_time_trajectories(pure_birth(lambda), counts{0}, 1, 5.0,
+                                                         options{.capacity = 6})
+                          .front();
+    for (idx step = 1; step + 1 < path.states.size(); ++step) {
+        check::that(path.states[step][0] > path.states[step - 1][0],
+                    "pure birth: the count rises at every sweep");
+    }
+    const idx reached = path.states[path.states.size() - 2][0];
+    const real clock = path.times[path.times.size() - 2];
+    check::close(clock, static_cast<real>(reached) / lambda,
+                 "pure birth: conditional means add to the exact clock", 1e-9);
+    check::done("pure-birth clock is exact");
+}
+
+void test_regimes_give_the_same_walkers() {
+    array<conditional_expected_time_trajectory<counts>> reference;
+    matrix_structure<counts> levels{
+        .level = [](const counts &x) { return static_cast<idx>(x[0]); }};
+    for (computational_regime regime :
+         {computational_regime::dense, computational_regime::block_tridiagonal,
+          computational_regime::sparse}) {
+        const options settings{.capacity = 18, .regime = regime};
+        auto paths = ordered_expected_time_trajectories(birth_death(1.5, 0.6), counts{4}, 5, 1.0,
+                                                        settings, levels, 3);
+        if (regime == computational_regime::dense) {
+            reference = std::move(paths);
+        } else {
+            (void)same_paths(paths, reference,
+                             regime == computational_regime::block_tridiagonal ? "block"
+                                                                               : "sparse");
         }
     }
-    check::done("factor reuse reproduces fresh factorizations in both regimes");
+    check::done("regimes give the same walkers");
+}
+
+void test_user_written_sweep_uses_the_math_objects_directly() {
+    const auto rates = pure_birth(2.0);
+    const auto subnetwork = restrict_to(
+        rates, array<counts>{{0}, {1}, {2}},
+        matrix_structure<counts>{.level = [](const counts &x) { return static_cast<idx>(x[0]); }});
+    const array<idx> initial_rows{*subnetwork.find(counts{0})}, walker_counts{1};
+    block_tridiagonal_solver solver;
+    const first_exit_law exit =
+        solve_first_exit(subnetwork, initial_rows, walker_counts, solver, true);
+    num::rng random(4);
+    const exit_step step = sample_exit_with_expected_duration(subnetwork, exit, counts{0}, random);
+    check::that(step.first_outside == counts{3}, "explicit sweep: sampled the exterior state");
+    check::close(step.expected_duration, 1.5, "explicit sweep: conditional mean from Z squared",
+                 1e-12);
+    check::done("user-written sweep uses the math objects directly");
+}
+
+void test_direct_matrix_input_needs_only_an_exterior_sampler() {
+    const array<idx> rows{0, 0, 1, 1, 2};
+    const array<idx> columns{0, 1, 1, 2, 2};
+    const array<real> values{2.0, -2.0, 2.0, -2.0, 2.0};
+    restriction<counts> subnetwork(array<counts>{{0}, {1}, {2}},
+                                   num::spmat::from_triplets(3, 3, rows, columns, values));
+
+    const array<idx> initial_rows{0}, walker_counts{1};
+    dense_solver solver;
+    const first_exit_law law =
+        solve_first_exit(subnetwork, initial_rows, walker_counts, solver, true);
+    num::rng random(4);
+    const auto sample_outside = [](const counts &last_inside, num::rng &) {
+        return counts{last_inside[0] + 1};
+    };
+    const exit_step step =
+        sample_exit_with_expected_duration(subnetwork, law, counts{0}, sample_outside, random);
+
+    check::close(subnetwork.total_rates()[0], 2.0,
+                 "direct matrix: total rate comes from the diagonal");
+    check::close(subnetwork.exit_rates()[2], 2.0,
+                 "direct matrix: exit rate comes from the row sum");
+    check::that(step.first_outside == counts{3},
+                "direct matrix: caller samples the exterior state");
+    check::close(step.expected_duration, 1.5, "direct matrix: first-exit calculation is unchanged",
+                 1e-12);
+    check::done("direct matrix input needs only an exterior sampler");
+}
+
+void test_pure_birth_hitting_time_is_exact() {
+    for (idx capacity : {idx{3}, idx{5}, idx{9}}) {
+        const real hit = expected_hitting_time(pure_birth(2.0), counts{0}, counts{7},
+                                               options{.capacity = capacity});
+        check::close(hit, 3.5, "hitting: capacity " + std::to_string(capacity), 1e-9);
+    }
+    check::done("pure-birth hitting time is exact");
+}
+
+void test_birth_death_hitting_time_matches_reference() {
+    const real exact = reference_hitting_time(0.8, 1.0, 4, 60);
+    const real estimate = expected_hitting_time(birth_death(0.8, 1.0), counts{4}, counts{0},
+                                                options{.capacity = 24}, {}, 300, 11);
+    check::that(std::abs(estimate - exact) / exact < 0.12,
+                "hitting: estimate agrees with the finite reference");
+    check::done("birth-death hitting time matches reference");
 }
 
 int main() {
-    std::printf("subsweep ordered\n");
-    test_pure_birth_sweep_is_analytic();
-    test_walkers_are_well_formed_and_reproducible();
-    test_regimes_sample_the_same_walkers();
-    test_factor_reuse_matches_fresh_factors();
-    return check::report("subsweep ordered");
+    std::printf("ordered subsweeping\n");
+    test_mean_paths_are_well_formed();
+    test_walkers_are_reproducible();
+    test_pure_birth_clock_is_exact();
+    test_regimes_give_the_same_walkers();
+    test_user_written_sweep_uses_the_math_objects_directly();
+    test_direct_matrix_input_needs_only_an_exterior_sampler();
+    test_pure_birth_hitting_time_is_exact();
+    test_birth_death_hitting_time_matches_reference();
+    return check::report("ordered subsweeping");
 }

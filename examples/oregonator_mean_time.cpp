@@ -14,28 +14,26 @@ int main() {
     constexpr idx paths = 100, ssa_paths = 200, samples = 601;
     constexpr real final_time = 1.5;
     const reaction_problem model = oregonator();
-    sweep_options options;
-    options.capacity = 120;
-    options.maximum_sweeps = 600000;
-    options.regime = solve_regime::block;
+    options settings;
+    settings.capacity = 120;
+    settings.tuning.sweep_limit = 600000;
+    settings.regime = computational_regime::block_tridiagonal;
 
-    run_diagnostics diagnostics;
-    auto system = ensemble(reaction_rate_matrix(model.system, model.rates), model.initial,
-                              paths, 42, oregonator_level);
-    const auto walkers = ordered_paths(system, options, 0.0, final_time, 42, &diagnostics);
+    const auto rates = reaction_rate_matrix(model.system, model.rates);
+    const auto walkers =
+        ordered_expected_time_trajectories(rates, model.initial, paths, final_time, settings,
+                                           matrix_structure<state>{.level = oregonator_level}, 42);
     array<markovkit::trajectory> ssa(ssa_paths);
 #pragma omp parallel for schedule(dynamic)
     for (int p = 0; p < static_cast<int>(ssa_paths); ++p)
         ssa[p] = ssa::gillespie(model.system, model.rates, model.initial, 0.0, final_time, 42 + p,
-                                options.maximum_sweeps);
+                                settings.tuning.sweep_limit);
 
-    idx sweep_exits = 0, ssa_events = 0, reused = 0;
+    idx sweep_exits = 0, ssa_events = 0;
     for (const auto &path : walkers)
         sweep_exits += path.states.size() - 1;
     for (const auto &path : ssa)
         ssa_events += path.reactions.size();
-    for (const auto &sweep : diagnostics.sweeps)
-        reused += sweep.reuse_accepted ? 1 : 0;
 
     array<real> times(samples);
     for (idx k = 0; k < samples; ++k)
@@ -64,7 +62,7 @@ int main() {
             num::plt::next();
     }
     num::plt::savefig("oregonator_mean_time.png");
-    std::cout << "Oregonator: sweeps=" << diagnostics.sweeps.size() << ", reused=" << reused
-              << ", subsweep exits=" << sweep_exits << ", SSA reaction events=" << ssa_events
+    std::cout << "Oregonator: subsweep exits=" << sweep_exits
+              << ", SSA reaction events=" << ssa_events
               << ", event reduction=" << real(ssa_events) / real(sweep_exits) << "x\n";
 }
