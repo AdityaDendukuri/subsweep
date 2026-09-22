@@ -1,43 +1,217 @@
-// The genetic toggle switch: phase-plane paths of SSA and ordered subsweep
-// at a high and a low barrier, and how many distinct current states an
-// ensemble of shared walkers occupies.
+// The genetic toggle switch with a hand-written ensemble loop: m walkers
+// share one subnetwork per sweep, which is Algorithm 1 of the paper. The
+// system below implements the concept of system.hpp over a reaction model.
+// SSA paths are drawn alongside for the phase plane.
 #include "common/models.hpp"
-#include "common/rate_matrix.hpp"
 #include "common/summary.hpp"
 #include "ssa/ssa.hpp"
+#include "subsweep/subsweep.hpp"
 #include <iostream>
 
 using namespace subsweep;
 using namespace subsweep::examples;
 
+struct reaction_walkers {
+    const markovkit::reaction_system &model;
+    const array<real> &rates;
+    array<num::rng> random; // one stream per walker
+    array<state> states;    // slot -> state
+    table<state, idx> slot_of;
+
+    reaction_walkers(const reaction_model &m, idx walkers, unsigned seed)
+        : model(m.system), rates(m.rates) {
+        for (idx w = 0; w < walkers; ++w)
+            random.emplace_back(seed + static_cast<unsigned>(w));
+    }
+
+    [[nodiscard]] real propensity(const state &x, idx r) const {
+        for (idx i = 0; i < model.changes[r].size(); ++i)
+            if (x[i] + model.changes[r][i] < 0)
+                return 0.0;
+        return static_cast<real>(model.propensities[r](x, rates, real(0)));
+    }
+
+    [[nodiscard]] state product(const state &x, idx r) const {
+        state y = x;
+        for (idx i = 0; i < model.changes[r].size(); ++i)
+            y[i] += model.changes[r][i];
+        return y;
+    }
+
+    // A state as the next slot: its total rate, its rates to the slots
+    // present, and their rates to it. A state already present is not fresh.
+    grown_state place(const state &x) {
+        grown_state g;
+        if (const auto found = slot_of.find(x); found != slot_of.end()) {
+            g.slot = found->second;
+            return g;
+        }
+        g.slot = states.size();
+        g.fresh = true;
+        g.level = static_cast<idx>(x[0]); // block regime: the U count
+        for (idx r = 0; r < model.changes.size(); ++r) {
+            const real rate = propensity(x, r);
+            g.total_rate += rate;
+            if (const auto found = slot_of.find(product(x, r));
+                rate > 0.0 && found != slot_of.end())
+                num::append(g.row, found->second, rate);
+        }
+        // The rates into x come from the slots that react into it.
+        for (idx slot = 0; slot < states.size(); ++slot)
+            for (idx r = 0; r < model.changes.size(); ++r)
+                if (propensity(states[slot], r) > 0.0 && product(states[slot], r) == x)
+                    num::append(g.column, slot, propensity(states[slot], r));
+        slot_of.emplace(x, g.slot);
+        num::append(states, x);
+        return g;
+    }
+
+    // Walker `walker` leaves through slot `from`: sample one reaction whose
+    // product lies outside the slots [0, n) and place that product.
+    grown_state enter(idx walker, idx from, idx n) {
+        array<idx> reactions;
+        array<real> weights;
+        for (idx r = 0; r < model.changes.size(); ++r) {
+            const real rate = propensity(states[from], r);
+            const auto found = slot_of.find(product(states[from], r));
+            if (rate > 0.0 && (found == slot_of.end() || found->second >= n)) {
+                num::append(reactions, r);
+                num::append(weights, rate);
+            }
+        }
+        const idx r = reactions[num::sample_categorical(view<const real>(weights), random[walker])];
+        return place(product(states[from], r));
+    }
+
+    template <typename Visit> void expand(idx from, Visit &&visit) {
+        array<state> products;
+        for (idx r = 0; r < model.changes.size(); ++r)
+            if (propensity(states[from], r) > 0.0)
+                num::append(products, product(states[from], r));
+        for (const state &y : products)
+            if (!slot_of.contains(y))
+                visit(place(y));
+    }
+
+    void discard(idx j) { // the last slot moves into j
+        slot_of.erase(states[j]);
+        if (j + 1 != states.size()) {
+            states[j] = states.back();
+            slot_of[states[j]] = j;
+        }
+        states.pop_back();
+    }
+};
+static_assert(expandable_system<reaction_walkers>);
+
+// Algorithm 1: each sweep solves one subnetwork for all the distinct slots
+// the walkers occupy, and every walker samples its own exit from the row it
+// shares. Returns the paths and the mean number of distinct slots per sweep.
+std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_model &m, idx walkers,
+                                                       const sweep_options &options,
+                                                       real final_time, unsigned seed) {
+    reaction_walkers sys(m, walkers, seed);
+    subnetwork sn(options);
+    const idx start = admit(sn, sys.place(m.initial));
+
+    array<idx> at(walkers, start);
+    array<real> time(walkers, 0.0);
+    array<trajectory<state>> paths(walkers);
+    for (trajectory<state> &path : paths) {
+        num::append(path.times, 0.0);
+        num::append(path.states, m.initial);
+    }
+
+    sweep_solution solution;
+    real distinct = 0.0;
+    idx sweeps = 0;
+    while (sweeps < options.maximum_sweeps) {
+        // The distinct slots the unfinished walkers occupy, with how many
+        // walkers sit at each: the current states of this sweep.
+        array<idx> current, counts;
+        table<idx, idx> row_of;
+        for (idx w = 0; w < walkers; ++w) {
+            if (time[w] >= final_time || sn.total_rate(at[w]) <= 0.0)
+                continue;
+            const auto [entry, added] = row_of.emplace(at[w], current.size());
+            if (added) {
+                num::append(current, at[w]);
+                num::append(counts, idx(0));
+            }
+            ++counts[entry->second];
+        }
+        if (current.empty())
+            break;
+        distinct += static_cast<real>(current.size());
+        ++sweeps;
+
+        // Grow one layer around the current states.
+        for (idx slot : current)
+            sys.expand(slot, [&](const grown_state &g) { admit(sn, g); });
+
+        // One solve for the whole ensemble: the rows U = EZ and V = EZ^2 of
+        // the distinct current slots, weighted by the walker counts.
+        sn.solve(current, counts, solution);
+
+        // Each walker draws its own pre-exit slot and mean duration from the
+        // row it shares, then enters a state outside this subnetwork.
+        for (idx w = 0; w < walkers; ++w) {
+            if (!row_of.contains(at[w]) || time[w] >= final_time)
+                continue;
+            const auto [pre_exit, mean_duration] =
+                solution.sample_pre_exit_from(at[w], sys.random[w]);
+            if (!(mean_duration > 0.0) || time[w] + mean_duration >= final_time) {
+                time[w] = final_time;
+                continue;
+            }
+            time[w] += mean_duration;
+            at[w] = admit(sn, sys.enter(w, pre_exit, solution.subnetwork_size()));
+            num::append(paths[w].times, time[w]);
+            num::append(paths[w].states, sys.states[at[w]]);
+        }
+
+        // Shed back to capacity with the scores of the sweep just solved,
+        // keeping every slot a walker occupies. The last slot moves into
+        // each hole, so the walkers' slot numbers follow.
+        if (sn.size() > options.capacity) {
+            array<idx> occupied;
+            for (idx w = 0; w < walkers; ++w)
+                num::append(occupied, at[w]);
+            array<idx> shed = lowest_scores(sn.scores(solution), occupied,
+                                            sn.size() - options.capacity, sn.levels());
+            std::sort(shed.rbegin(), shed.rend());
+            for (idx j : shed) {
+                const idx last = sn.size() - 1;
+                sys.discard(j);
+                sn.discard(j);
+                for (idx &slot : at)
+                    if (slot == last)
+                        slot = j;
+            }
+        }
+    }
+    for (trajectory<state> &path : paths) {
+        num::append(path.times, final_time);
+        num::append(path.states, path.states.back());
+    }
+    return {paths, distinct / static_cast<real>(std::max<idx>(sweeps, 1))};
+}
+
 namespace {
 
 constexpr real final_time = 500.0;
-constexpr idx max_steps = 100000, shown = 15;
+constexpr idx shown = 15;
 
-array<trajectory<state>> sweep_paths(const reaction_model &model, idx walkers, idx capacity,
-                                     unsigned seed, real horizon = final_time,
-                                     idx sweeps = max_steps) {
-    sweep_options options;
-    options.capacity = capacity;
-    options.tolerance = 1e-12;
-    options.maximum_sweeps = sweeps;
-    options.regime = solve_regime::block;
-    auto system = rows_system(reaction_rate_matrix(model.system, model.rates), model.initial,
-                              walkers, seed, toggle_level);
-    return ordered_paths(system, options, 0.0, horizon, seed);
-}
-
-array<markovkit::trajectory> ssa_paths(const reaction_model &model, unsigned first_seed,
+array<markovkit::trajectory> ssa_paths(const reaction_model &m, unsigned first_seed,
                                        int trapped_below = -1) {
     array<markovkit::trajectory> paths;
     for (unsigned seed = first_seed; paths.size() < shown && seed < first_seed + 100; ++seed) {
-        auto path = ssa::gillespie(model.system, model.rates, model.initial, 0.0, final_time,
-                                   static_cast<int>(seed), max_steps);
-        int max_v = 0;
-        for (const auto &x : path.states)
-            max_v = std::max(max_v, x[1]);
-        if (trapped_below < 0 || max_v < trapped_below)
+        auto path = ssa::gillespie(m.system, m.rates, m.initial, 0.0, final_time,
+                                   static_cast<int>(seed), 100000);
+        int highest = 0;
+        for (const state &x : path.states)
+            highest = std::max(highest, x[1]);
+        if (trapped_below < 0 || highest < trapped_below)
             num::append(paths, std::move(path));
     }
     return paths;
@@ -47,37 +221,49 @@ array<markovkit::trajectory> ssa_paths(const reaction_model &model, unsigned fir
 
 int main() {
     const reaction_model high = toggle_switch(0.20, {17, 1}), low = toggle_switch(0.08, {7, 1});
+    const sweep_options coarse{.capacity = 600,
+                               .tolerance = 1e-12,
+                               .maximum_sweeps = 100000,
+                               .regime = solve_regime::block};
+    const sweep_options fine{.capacity = 250,
+                             .tolerance = 1e-12,
+                             .maximum_sweeps = 100000,
+                             .regime = solve_regime::block};
+
     num::plt::subplot(2, 2);
     phase_panel(ssa_paths(high, 1, 30), shown, "SSA trajectories", "#e67e22", high.initial, 76.0,
                 83.0, 105.0, "High barrier (s=0.20): SSA");
     num::plt::next();
-    phase_panel(sweep_paths(high, 50, 600, 8), shown, "Ordered subsweep trajectories", "#2980b9",
-                high.initial, 76.0, 83.0, 105.0, "High barrier (s=0.20): ordered subsweep");
+    phase_panel(run_ensemble(high, 50, coarse, final_time, 8).first, shown,
+                "Ordered subsweep trajectories", "#2980b9", high.initial, 76.0, 83.0, 105.0,
+                "High barrier (s=0.20): ordered subsweep");
     num::plt::next();
     phase_panel(ssa_paths(low, 10), shown, "SSA trajectories", "#e67e22", low.initial, 30.5, 33.5,
                 45.0, "Low barrier (s=0.08): SSA");
     num::plt::next();
-    phase_panel(sweep_paths(low, shown, 250, 42), shown, "Ordered subsweep trajectories",
-                "#2980b9", low.initial, 30.5, 33.5, 45.0, "Low barrier (s=0.08): ordered subsweep");
+    phase_panel(run_ensemble(low, shown, fine, final_time, 42).first, shown,
+                "Ordered subsweep trajectories", "#2980b9", low.initial, 30.5, 33.5, 45.0,
+                "Low barrier (s=0.08): ordered subsweep");
     num::plt::savefig("toggle_trajectories.png");
 
-    // Distinct current states after 15 sweeps of m shared walkers.
+    // What a sweep costs as the ensemble grows: the distinct current slots,
+    // which is the number of rows one solve produces for all m walkers.
     array<real> counts, fractions;
     for (idx m : {10, 20, 50, 100, 250, 500, 1000}) {
-        const auto paths = sweep_paths(low, m, std::max<idx>(300, m + 100), 42, 15.0, 15);
-        key_set<state> current;
-        for (const auto &path : paths)
-            current.insert(path.states.back());
+        sweep_options options = fine;
+        options.capacity = std::max<idx>(300, m + 100);
+        options.maximum_sweeps = 15;
+        const real distinct = run_ensemble(low, m, options, 15.0, 42).second;
         num::append(counts, static_cast<real>(m));
-        num::append(fractions, std::min(1.0, real(current.size()) / real(m)));
-        std::cout << "walkers " << m << ": distinct current / walkers = " << fractions.back()
-                  << '\n';
+        num::append(fractions, distinct / static_cast<real>(m));
+        std::cout << "walkers " << m << ": distinct current slots per sweep / walkers = "
+                  << fractions.back() << '\n';
     }
     num::plt::subplot(1, 1);
-    num::plt::plot(counts, fractions, "Distinct current / walkers",
+    num::plt::plot(counts, fractions, "Distinct current slots / walkers",
                    "linespoints pt 7 lw 2 lc rgb '#2980b9'");
     num::plt::xlabel("walkers (m)");
-    num::plt::ylabel("distinct current states / walkers");
+    num::plt::ylabel("distinct current slots / walkers");
     num::plt::semilogx();
     num::plt::ylim(0.0, 1.05);
     num::plt::savefig("toggle_sharing.png");
