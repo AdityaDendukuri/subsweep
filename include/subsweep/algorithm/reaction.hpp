@@ -120,11 +120,11 @@ template <reaction_model M> class reaction_walkers {
     table<state_type, idx> slot_of_;
 };
 
-// The rows of a reaction model as a callback r(x, visit), which is what
-// `restriction` takes when a whole subnetwork is built at once. The model is
-// copied into the callback, since a model is a description rather than a
-// store and callers build it in the argument.
-template <reaction_model M> [[nodiscard]] auto rows_of(M model) {
+// The network as a callback over the outgoing rates of a state, which is
+// what `restriction` takes when a whole subnetwork is built at once. The
+// model is copied in, since a model is a description rather than a store and
+// callers build it in the argument.
+template <reaction_model M> [[nodiscard]] auto outgoing_rates(M model) {
     return [model = std::move(model)](const typename M::state_type &x, auto &&visit) {
         for (idx r = 0; r < model.reactions(); ++r)
             if (const real rate = model.propensity(x, r); rate > 0.0)

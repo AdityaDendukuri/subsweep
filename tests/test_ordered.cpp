@@ -55,7 +55,7 @@ void test_pure_birth_sweep_is_analytic() {
     sweep_options options;
     options.capacity = 32;
     options.maximum_sweeps = 4;
-    auto s = rows_system(c, State{0}, 1, 7u);
+    auto s = row_system(c, State{0}, 1, 7u);
     const auto path = ordered_paths(s, options, 0.0, 1e9, 7u).front();
     check::that(path.times.size() >= 5, "four sweeps were recorded");
     for (idx step = 1; step + 1 < path.times.size(); ++step) {
@@ -73,7 +73,7 @@ void test_walkers_are_well_formed_and_reproducible() {
     const auto c = reaction_rate_matrix(model, rates);
     sweep_options options;
     options.capacity = 12; // small enough that shedding runs
-    auto s = rows_system(c, State{4}, 24, 2026u);
+    auto s = row_system(c, State{4}, 24, 2026u);
     const auto walkers = ordered_paths(s, options, 0.0, 6.0, 2026u);
     check::that(walkers.size() == 24, "one trajectory per walker");
     for (const auto &path : walkers) {
@@ -86,7 +86,7 @@ void test_walkers_are_well_formed_and_reproducible() {
             check::that(path.times[step] >= path.times[step - 1] && path.states[step][0] >= 0,
                         "times are nondecreasing and copy numbers nonnegative");
     }
-    auto s2 = rows_system(c, State{4}, 24, 2026u);
+    auto s2 = row_system(c, State{4}, 24, 2026u);
     expect_same_walkers(walkers, ordered_paths(s2, options, 0.0, 6.0, 2026u), "same seed");
     check::done("walkers are well formed under shedding and reproducible at a fixed seed");
 }
@@ -100,7 +100,7 @@ void test_regimes_sample_the_same_walkers() {
         options.capacity = 16;
         options.regime = regime;
         options.reuse_factors = false;
-        auto s = rows_system(c, State{6}, 12, 5u, copy_number_level);
+        auto s = row_system(c, State{6}, 12, 5u, copy_number_level);
         return ordered_paths(s, options, 0.0, 8.0, 5u);
     };
     const auto dense = run(solve_regime::dense);
@@ -118,7 +118,7 @@ void test_factor_reuse_matches_fresh_factors() {
     const auto model = birth_death();
     const auto c = reaction_rate_matrix(model, rates);
     const auto run = [&](const sweep_options &options, run_diagnostics *diagnostics = nullptr) {
-        auto s = rows_system(c, State{20}, 96, 2027u, copy_number_level);
+        auto s = row_system(c, State{20}, 96, 2027u, copy_number_level);
         return ordered_paths(s, options, 0.0, 50.0, 2027u, diagnostics);
     };
     for (const shedding_rule rule : {shedding_rule::expected_visits, shedding_rule::cut_time}) {

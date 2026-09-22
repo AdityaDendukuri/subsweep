@@ -52,7 +52,7 @@ template <typename Function> double median_milliseconds(Function &&function) {
 
 // U = EZ and V = EZ^2 for `slots`, through the in-place solves and a
 // caller-held workspace, as the subnetwork computes them.
-void rows_of(const factorization &f, view<const idx> slots, num::mat &u, num::mat &v,
+void current_state_rows(const factorization &f, view<const idx> slots, num::mat &u, num::mat &v,
              num::mat &columns) {
     const idx n = f.size(), d = slots.size();
     std::fill(columns.data(), columns.data() + n * d, 0.0);
@@ -96,10 +96,10 @@ int main(int argc, char **argv) {
         for (idx k = 0; k < d; ++k)
             positions[k] = (13 * k + 7) % (n - 1);
         num::mat ub(d, n, 0.0), vb(d, n, 0.0), u(d, n, 0.0), v(d, n, 0.0), columns(n, d, 0.0);
-        rows_of(base, positions, ub, vb, columns);
+        current_state_rows(base, positions, ub, vb, columns);
         row_workspace work;
         const double fresh = median_milliseconds([&] {
-            rows_of(*updated, positions, u, v, columns);
+            current_state_rows(*updated, positions, u, v, columns);
             sink += v(0, 0);
         });
         const double reuse = median_milliseconds([&] {

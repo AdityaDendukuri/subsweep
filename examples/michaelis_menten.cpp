@@ -14,14 +14,15 @@ using namespace subsweep;
 using namespace subsweep::examples;
 
 // The support and one layer of products around it.
-template <typename Rows> array<state> expanded_support(const Rows &r, const array<state> &support) {
+template <typename Rates>
+array<state> expanded_support(const Rates &rates, const array<state> &support) {
     key_set<state> seen;
     array<state> states;
     for (const state &x : support)
         if (seen.insert(x).second)
             num::append(states, x);
     for (const state &x : support)
-        r(x, [&](const state &y, real) {
+        rates(x, [&](const state &y, real) {
             if (seen.insert(y).second)
                 num::append(states, y);
         });
@@ -30,7 +31,7 @@ template <typename Rows> array<state> expanded_support(const Rows &r, const arra
 
 int main() {
     const reaction_problem model = michaelis_menten();
-    const auto r = rows_of(reactions_of(model));
+    const auto rates = outgoing_rates(reactions_of(model));
     constexpr real time = 10.0;
     constexpr int sweeps = 30;
     const sweep_options options{.capacity = 60};
@@ -62,7 +63,7 @@ int main() {
         // Expand the support by one layer, then shed the expanded states of
         // lowest score until the subnetwork is at capacity. The support
         // itself is protected: the arriving mass sits on it.
-        array<state> states = expanded_support(r, support);
+        array<state> states = expanded_support(rates, support);
         const auto positions = [&](const array<state> &of) {
             table<state, idx> slot;
             for (idx i = 0; i < of.size(); ++i)
@@ -78,7 +79,7 @@ int main() {
         };
         if (states.size() > options.capacity) {
             table<state, idx> slot = positions(states);
-            subnetwork expanded = restriction(r, states, options);
+            subnetwork expanded = restriction(rates, states, options);
             array<idx> keep;
             for (const state &x : support)
                 num::append(keep, slot.at(x));
@@ -97,7 +98,7 @@ int main() {
 
         // R_bar on those states, and the labels its slots carry.
         const table<state, idx> slot = positions(states);
-        subnetwork sn = restriction(r, states, options);
+        subnetwork sn = restriction(rates, states, options);
         chain_link link{sn.matrix(), {}, {}, {}};
         for (const state &x : states)
             num::append(link.label, label(x));
@@ -105,7 +106,7 @@ int main() {
         // The coupling B of the previous link: its exits that land here.
         if (!chain.empty())
             for (idx i = 0; i < previous.size(); ++i)
-                r(previous[i], [&](const state &y, real rate) {
+                rates(previous[i], [&](const state &y, real rate) {
                     if (previous_slot.contains(y))
                         return;
                     if (const auto found = slot.find(y); found != slot.end())
@@ -120,7 +121,7 @@ int main() {
         const num::vec u = sn.factor().solve_transpose(distribution(slot, states.size()));
         table<state, real> next;
         for (idx i = 0; i < states.size(); ++i)
-            r(states[i], [&](const state &y, real rate) {
+            rates(states[i], [&](const state &y, real rate) {
                 if (!slot.contains(y))
                     next[y] += rate * u[i];
             });

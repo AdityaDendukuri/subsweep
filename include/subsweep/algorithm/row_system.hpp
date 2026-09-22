@@ -1,6 +1,9 @@
-// A system from a rate matrix given as a row callback `r(state, visit)`,
-// with `visit(destination, rate)` per transition out of `state`. States
-// are their own keys; each walker records its path.
+// A system from the outgoing rates of a state, given as a callback
+// `rates(state, visit)` that calls `visit(destination, rate)` once per
+// transition out of `state`. States are their own keys; each walker records
+// its path. A reaction network is better served by reaction.hpp, which
+// knows its predecessors; this one scans the states present to find the
+// rates into a new one.
 #pragma once
 
 #include "subsweep/algorithm/system.hpp"
@@ -140,14 +143,6 @@ class row_system {
     array<array<State>> paths_;
     grown_state initial_;
 };
-
-template <typename State, typename R, typename Level = std::nullptr_t,
-          typename Stationary = std::nullptr_t>
-[[nodiscard]] auto rows_system(R r, State initial, idx walkers, unsigned seed = 42,
-                               Level level = nullptr, Stationary stationary = nullptr) {
-    return row_system<State, R, Level, Stationary>(std::move(r), std::move(initial), walkers, seed,
-                                                   level, stationary);
-}
 
 // A subnetwork on a fixed list of states, filled in one pass over their rows.
 template <typename State, rate_matrix<State> R, typename Level = std::nullptr_t,
