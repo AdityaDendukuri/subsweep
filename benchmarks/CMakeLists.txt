@@ -5,3 +5,8 @@ target_include_directories(computational_scaling PRIVATE ${CMAKE_SOURCE_DIR}/exa
 
 add_executable(block_law_reuse block_law_reuse.cpp)
 target_link_libraries(block_law_reuse PRIVATE subsweep)
+
+# Wall time and efficiency of the three regimes against the capacity.
+add_executable(regime_scaling regime_scaling.cpp)
+target_link_libraries(regime_scaling PRIVATE subsweep markovkit::markovkit numerics::plot)
+target_include_directories(regime_scaling PRIVATE ${CMAKE_SOURCE_DIR}/examples)
