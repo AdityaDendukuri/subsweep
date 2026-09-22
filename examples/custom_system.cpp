@@ -2,32 +2,45 @@
 // time from the origin, checked against q = Z 1 on the whole interior.
 #include "common/lattice.hpp"
 #include <iostream>
+#include <limits>
 
 using namespace subsweep;
 using namespace subsweep::examples;
 
-// One walker from the origin to absorption. The subnetwork is the states
-// visited so far, shed back to capacity by the score: no expansion step.
+// One walker from the origin to absorption. The subnetwork is the states the
+// walker has visited, so it grows by one state per sweep and one state leaves
+// when it is over capacity. There is no expansion step.
 real absorption_time(lattice_system &sys, const sweep_options &options) {
     subnetwork sn(options);
     idx at = admit(sn, sys.place({0, 0}));
     sweep_solution solution;
     real time = 0.0;
     while (sn.total_rate(at) > 0.0) {
-        if (sn.size() > options.capacity) {
-            num::vec rho(sn.size(), 0.0);
-            rho[at] = 1.0;
-            array<idx> shed = lowest_scores(sn.scores(rho), array<idx>{at}, sn.size() - options.capacity, sn.levels());
-            std::sort(shed.rbegin(), shed.rend());
-            for (idx j : shed) {
-                sys.discard(j), sn.discard(j);
-                at = at == sn.size() ? j : at;
-            }
-        }
         sn.solve(array<idx>{at}, array<idx>{1}, solution);
         const auto [pre_exit, mean_duration] = solution.sample_pre_exit_from(at, sys.random);
         time += mean_duration;
         at = admit(sn, sys.enter(0, pre_exit, solution.subnetwork_size()));
+
+        // The expected-visits rule: a walker distributed as rho jumps into
+        // slot j about R_jj u_j - rho_j times before it leaves, for
+        // u = Z^T rho. Drop the slot that is visited least, never the
+        // walker's own and never one added after the solve.
+        if (sn.size() > options.capacity) {
+            const num::vec u = solution.mean_occupation();
+            idx lowest = solution.subnetwork_size();
+            real least_visits = std::numeric_limits<real>::infinity();
+            for (idx j = 0; j < solution.subnetwork_size(); ++j) {
+                const real visits = sn.total_rate(j) * u[j] - solution.rho[j];
+                if (j != at && visits < least_visits) {
+                    least_visits = visits;
+                    lowest = j;
+                }
+            }
+            sys.discard(lowest);
+            sn.discard(lowest);
+            if (at == sn.size()) // the last slot moved into the hole
+                at = lowest;
+        }
     }
     return time;
 }

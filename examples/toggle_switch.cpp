@@ -173,14 +173,22 @@ std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_model &m, 
             num::append(paths[w].states, sys.states[at[w]]);
         }
 
-        // Shed back to capacity with the scores of the sweep just solved,
-        // keeping every slot a walker occupies. The last slot moves into
+        // Shed back to capacity with the scores of the sweep just solved.
+        // The expected-visits rule scores slot j by the number of jumps into
+        // it before the ensemble leaves, R_jj u_j - rho_j for u = Z^T rho;
+        // many slots go at once here, so lowest_scores picks them, keeping
+        // every slot a walker occupies and breaking ties toward the highest
+        // level so that the block prefix survives. The last slot moves into
         // each hole, so the walkers' slot numbers follow.
         if (sn.size() > options.capacity) {
+            const num::vec u = solution.mean_occupation();
+            num::vec visits(solution.subnetwork_size(), 0.0);
+            for (idx j = 0; j < visits.size(); ++j)
+                visits[j] = sn.total_rate(j) * u[j] - solution.rho[j];
             array<idx> occupied;
             for (idx w = 0; w < walkers; ++w)
                 num::append(occupied, at[w]);
-            array<idx> shed = lowest_scores(sn.scores(solution), occupied,
+            array<idx> shed = lowest_scores(visits.span(), occupied,
                                             sn.size() - options.capacity, sn.levels());
             std::sort(shed.rbegin(), shed.rend());
             for (idx j : shed) {

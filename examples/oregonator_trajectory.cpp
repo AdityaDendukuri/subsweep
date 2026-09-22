@@ -1,6 +1,7 @@
 
 #include "plot/plot.hpp"
 #include "subsweep/subsweep.hpp"
+#include <limits>
 
 using namespace subsweep;
 using state = num::multi_index; // (X, Y, Z)
@@ -118,13 +119,26 @@ int main() {
         at = admit(sn, sys.enter(0, pre_exit, solution.subnetwork_size()));
         num::append(path, sys.states[at]);
 
-        // Shed the slot of lowest cut-time score when over capacity. 
+        // Shed when over capacity. The cut-time rule asked the solve for
+        // q = Z 1 and diag Z, so the exact loss of removing slot j on its
+        // own is u_j q_j / Z_jj for u = Z^T rho, and the slot to drop is the
+        // one whose loss is least. The walker's own slot is never a
+        // candidate, nor is a slot added after the solve.
         if (sn.size() > options.capacity) {
-            const num::vec scores = sn.scores(solution);
-            const idx lowest = lowest_scores(scores.span(), array<idx>{at}, 1, sn.levels()).front();
+            const num::vec u = solution.mean_occupation();
+            const num::vec &q = *solution.exit_time, &diagonal = *solution.diagonal;
+            idx lowest = solution.subnetwork_size();
+            real least_loss = std::numeric_limits<real>::infinity();
+            for (idx j = 0; j < solution.subnetwork_size(); ++j) {
+                const real loss = u[j] * q[j] / diagonal[j];
+                if (j != at && loss < least_loss) {
+                    least_loss = loss;
+                    lowest = j;
+                }
+            }
             sys.discard(lowest);
             sn.discard(lowest);
-            if (at == sn.size())
+            if (at == sn.size()) // the last slot moved into the hole
                 at = lowest;
         }
     }
