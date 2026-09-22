@@ -1,8 +1,9 @@
 // Michaelis-Menten by a hand-written unordered loop: a distribution is swept
 // through successive subnetworks (Algorithm 2), and p(t) comes from the
 // Talbot inversion of the chain. The density routine is keyed by states
-// rather than by walkers, so it uses no system; it expands the support,
-// sheds it to capacity, and records one link per sweep. FSP is the reference.
+// rather than by walkers, so it carries no walkers and needs only the rows
+// of the network; it expands the support, sheds it to capacity, and records
+// one link per sweep. FSP is the reference.
 #include "common/models.hpp"
 #include "fsp/fsp.hpp"
 #include "markovkit/statistics.hpp"
@@ -12,28 +13,8 @@
 using namespace subsweep;
 using namespace subsweep::examples;
 
-// The reaction rows of the model: r(x, visit) calls visit(product, propensity).
-struct reaction_rows {
-    const markovkit::reaction_system &model;
-    const array<real> &rates;
-
-    template <typename Visit> void operator()(const state &x, Visit &&visit) const {
-        for (idx r = 0; r < model.changes.size(); ++r) {
-            const real rate = static_cast<real>(model.propensities[r](x, rates, real(0)));
-            state y = x;
-            bool representable = rate > 0.0;
-            for (idx i = 0; i < model.changes[r].size(); ++i) {
-                y[i] += model.changes[r][i];
-                representable = representable && y[i] >= 0;
-            }
-            if (representable)
-                visit(y, rate);
-        }
-    }
-};
-
 // The support and one layer of products around it.
-array<state> expanded_support(const reaction_rows &r, const array<state> &support) {
+template <typename Rows> array<state> expanded_support(const Rows &r, const array<state> &support) {
     key_set<state> seen;
     array<state> states;
     for (const state &x : support)
@@ -48,8 +29,8 @@ array<state> expanded_support(const reaction_rows &r, const array<state> &suppor
 }
 
 int main() {
-    const reaction_model model = michaelis_menten();
-    const reaction_rows r{model.system, model.rates};
+    const reaction_problem model = michaelis_menten();
+    const auto r = rows_of(reactions_of(model));
     constexpr real time = 10.0;
     constexpr int sweeps = 30;
     const sweep_options options{.capacity = 60};

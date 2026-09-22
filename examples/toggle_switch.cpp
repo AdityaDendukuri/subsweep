@@ -1,6 +1,7 @@
 // The genetic toggle switch with a hand-written ensemble loop: m walkers
 // share one subnetwork per sweep, which is Algorithm 1 of the paper. The
-// system below implements the concept of system.hpp over a reaction model.
+// system is the library's reaction_walkers over the network; the loop is
+// what this example is about.
 // The same number of independent SSA paths is drawn alongside, unfiltered,
 // with the escape counts and the event counts of both printed: at this
 // barrier both methods leave the U basin at the same rate, and the sweep
@@ -14,106 +15,19 @@
 using namespace subsweep;
 using namespace subsweep::examples;
 
-struct reaction_walkers {
-    const markovkit::reaction_system &model;
-    const array<real> &rates;
-    array<num::rng> random; // one stream per walker
-    array<state> states;    // slot -> state
-    table<state, idx> slot_of;
-
-    reaction_walkers(const reaction_model &m, idx walkers, unsigned seed)
-        : model(m.system), rates(m.rates) {
-        for (idx w = 0; w < walkers; ++w)
-            random.emplace_back(seed + static_cast<unsigned>(w));
-    }
-
-    [[nodiscard]] real propensity(const state &x, idx r) const {
-        for (idx i = 0; i < model.changes[r].size(); ++i)
-            if (x[i] + model.changes[r][i] < 0)
-                return 0.0;
-        return static_cast<real>(model.propensities[r](x, rates, real(0)));
-    }
-
-    [[nodiscard]] state product(const state &x, idx r) const {
-        state y = x;
-        for (idx i = 0; i < model.changes[r].size(); ++i)
-            y[i] += model.changes[r][i];
-        return y;
-    }
-
-    // A state as the next slot: its total rate, its rates to the slots
-    // present, and their rates to it. A state already present is not fresh.
-    grown_state place(const state &x) {
-        grown_state g;
-        if (const auto found = slot_of.find(x); found != slot_of.end()) {
-            g.slot = found->second;
-            return g;
-        }
-        g.slot = states.size();
-        g.fresh = true;
-        g.level = static_cast<idx>(x[0]); // block regime: the U count
-        for (idx r = 0; r < model.changes.size(); ++r) {
-            const real rate = propensity(x, r);
-            g.total_rate += rate;
-            if (const auto found = slot_of.find(product(x, r));
-                rate > 0.0 && found != slot_of.end())
-                num::append(g.row, found->second, rate);
-        }
-        // The rates into x come from the slots that react into it.
-        for (idx slot = 0; slot < states.size(); ++slot)
-            for (idx r = 0; r < model.changes.size(); ++r)
-                if (propensity(states[slot], r) > 0.0 && product(states[slot], r) == x)
-                    num::append(g.column, slot, propensity(states[slot], r));
-        slot_of.emplace(x, g.slot);
-        num::append(states, x);
-        return g;
-    }
-
-    // Walker `walker` leaves through slot `from`: sample one reaction whose
-    // product lies outside the slots [0, n) and place that product.
-    grown_state enter(idx walker, idx from, idx n) {
-        array<idx> reactions;
-        array<real> weights;
-        for (idx r = 0; r < model.changes.size(); ++r) {
-            const real rate = propensity(states[from], r);
-            const auto found = slot_of.find(product(states[from], r));
-            if (rate > 0.0 && (found == slot_of.end() || found->second >= n)) {
-                num::append(reactions, r);
-                num::append(weights, rate);
-            }
-        }
-        const idx r = reactions[num::sample_categorical(view<const real>(weights), random[walker])];
-        return place(product(states[from], r));
-    }
-
-    template <typename Visit> void expand(idx from, Visit &&visit) {
-        array<state> products;
-        for (idx r = 0; r < model.changes.size(); ++r)
-            if (propensity(states[from], r) > 0.0)
-                num::append(products, product(states[from], r));
-        for (const state &y : products)
-            if (!slot_of.contains(y))
-                visit(place(y));
-    }
-
-    void discard(idx j) { // the last slot moves into j
-        slot_of.erase(states[j]);
-        if (j + 1 != states.size()) {
-            states[j] = states.back();
-            slot_of[states[j]] = j;
-        }
-        states.pop_back();
-    }
+// The level for the block regime: the U count.
+struct by_u_count {
+    idx operator()(const state &x) const { return static_cast<idx>(x[0]); }
 };
-static_assert(expandable_system<reaction_walkers>);
+using toggle_walkers = reaction_walkers<markov_reactions<by_u_count>>;
 
 // Algorithm 1: each sweep solves one subnetwork for all the distinct slots
 // the walkers occupy, and every walker samples its own exit from the row it
 // shares. Returns the paths and the mean number of distinct slots per sweep.
-std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_model &m, idx walkers,
+std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_problem &m, idx walkers,
                                                        const sweep_options &options,
                                                        real final_time, unsigned seed) {
-    reaction_walkers sys(m, walkers, seed);
+    toggle_walkers sys(reactions_of(m, by_u_count{}), walkers, seed);
     subnetwork sn(options);
     const idx start = admit(sn, sys.place(m.initial));
 
@@ -162,7 +76,7 @@ std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_model &m, 
             if (!row_of.contains(at[w]) || time[w] >= final_time)
                 continue;
             const auto [pre_exit, mean_duration] =
-                solution.sample_pre_exit_from(at[w], sys.random[w]);
+                solution.sample_pre_exit_from(at[w], sys.random(w));
             if (!(mean_duration > 0.0) || time[w] + mean_duration >= final_time) {
                 time[w] = final_time;
                 continue;
@@ -170,7 +84,7 @@ std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_model &m, 
             time[w] += mean_duration;
             at[w] = admit(sn, sys.enter(w, pre_exit, solution.subnetwork_size()));
             num::append(paths[w].times, time[w]);
-            num::append(paths[w].states, sys.states[at[w]]);
+            num::append(paths[w].states, sys.state(at[w]));
         }
 
         // Shed back to capacity with the scores of the sweep just solved.
@@ -216,7 +130,7 @@ namespace {
 constexpr real final_time = 500.0;
 constexpr int basin = 30; // V count that counts as having left the U basin
 
-array<markovkit::trajectory> ssa_paths(const reaction_model &m, idx paths, unsigned first_seed,
+array<markovkit::trajectory> ssa_paths(const reaction_problem &m, idx paths, unsigned first_seed,
                                        idx events = 10000000) {
     array<markovkit::trajectory> result;
     for (idx p = 0; p < paths; ++p)
@@ -255,7 +169,7 @@ template <typename Paths> idx transitions(const Paths &paths) {
 } // namespace
 
 int main() {
-    const reaction_model high = toggle_switch(0.20, {17, 1}), low = toggle_switch(0.08, {7, 1});
+    const reaction_problem high = toggle_switch(0.20, {17, 1}), low = toggle_switch(0.08, {7, 1});
     const sweep_options coarse{.capacity = 600,
                                .tolerance = 1e-12,
                                .maximum_sweeps = 100000,

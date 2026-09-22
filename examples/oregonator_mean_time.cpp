@@ -13,7 +13,7 @@ using namespace subsweep::examples;
 int main() {
     constexpr idx paths = 100, ssa_paths = 200, samples = 601;
     constexpr real final_time = 1.5;
-    const reaction_model model = oregonator();
+    const reaction_problem model = oregonator();
     sweep_options options;
     options.capacity = 120;
     options.maximum_sweeps = 600000;

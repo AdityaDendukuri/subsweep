@@ -25,7 +25,7 @@ struct run_result {
            score = 0.0, exit_setup = 0.0, sampling = 0.0;
 };
 
-run_result run(const reaction_model &model, idx capacity, bool reuse) {
+run_result run(const reaction_problem &model, idx capacity, bool reuse) {
     sweep_options options;
     options.capacity = capacity;
     options.maximum_sweeps = sweeps;
@@ -65,7 +65,7 @@ run_result run(const reaction_model &model, idx capacity, bool reuse) {
     return result;
 }
 
-run_result median_run(const reaction_model &model, idx capacity, bool reuse) {
+run_result median_run(const reaction_problem &model, idx capacity, bool reuse) {
     array<run_result> results;
     for (int repetition = 0; repetition < 3; ++repetition)
         num::append(results, run(model, capacity, reuse));
@@ -77,7 +77,7 @@ run_result median_run(const reaction_model &model, idx capacity, bool reuse) {
 } // namespace
 
 int main(int argc, char **argv) {
-    const reaction_model model = oregonator();
+    const reaction_problem model = oregonator();
     std::ofstream csv(argc > 1 ? argv[1] : "computational_scaling.csv");
     csv << "capacity,scratch_wall,reuse_wall,reuse_updates,fresh_factorizations,"
            "mean_block_prefix,mean_state_prefix,"
