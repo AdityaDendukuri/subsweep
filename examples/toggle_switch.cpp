@@ -193,10 +193,13 @@ std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_model &m, 
             }
         }
     }
-    for (trajectory<state> &path : paths) {
-        num::append(path.times, final_time);
-        num::append(path.states, path.states.back());
-    }
+    // A walker that reached the horizon is drawn to it; one stopped by the
+    // sweep cap ends where it stands.
+    for (idx w = 0; w < walkers; ++w)
+        if (time[w] >= final_time) {
+            num::append(paths[w].times, final_time);
+            num::append(paths[w].states, paths[w].states.back());
+        }
     return {paths, distinct / static_cast<real>(std::max<idx>(sweeps, 1))};
 }
 
@@ -205,12 +208,21 @@ namespace {
 constexpr real final_time = 500.0;
 constexpr int basin = 30; // V count that counts as having left the U basin
 
-array<markovkit::trajectory> ssa_paths(const reaction_model &m, idx paths, unsigned first_seed) {
+array<markovkit::trajectory> ssa_paths(const reaction_model &m, idx paths, unsigned first_seed,
+                                       idx events = 10000000) {
     array<markovkit::trajectory> result;
     for (idx p = 0; p < paths; ++p)
         num::append(result, ssa::gillespie(m.system, m.rates, m.initial, 0.0, final_time,
-                                           static_cast<int>(first_seed + p), 10000000));
+                                           static_cast<int>(first_seed + p), events));
     return result;
+}
+
+// The physical time the paths of an ensemble have reached, on average.
+template <typename Paths> real mean_time_reached(const Paths &paths) {
+    real total = 0.0;
+    for (const auto &path : paths)
+        total += path.times.back() / static_cast<real>(paths.size());
+    return total;
 }
 
 // How many paths left the U basin, and what they cost.
@@ -296,4 +308,43 @@ int main() {
     num::plt::semilogx();
     num::plt::ylim(0.0, 1.05);
     num::plt::savefig("toggle_sharing.png");
+
+    // The same ensembles at a fixed budget of events per path. Over the whole
+    // horizon the two methods agree on the dynamics, so what separates them is
+    // how much physical time an event buys: at 300 events per path the SSA
+    // ensemble is still in the initial transient and the swept ensemble has
+    // covered the horizon.
+    constexpr idx budget = 300;
+    sweep_options capped = coarse;
+    capped.maximum_sweeps = budget;
+    const auto ssa_capped = ssa_paths(high, walkers, 1, budget);
+    const auto sweep_capped = run_ensemble(high, walkers, capped, final_time, 8).first;
+    num::plt::subplot(1, 3);
+    phase_panel(ssa_capped, walkers, "SSA trajectories", "#e67e22", high.initial, 76.0, 83.0,
+                105.0, "SSA after 300 reaction events");
+    num::plt::next();
+    phase_panel(sweep_capped, walkers, "Ordered subsweep trajectories", "#2980b9", high.initial,
+                76.0, 83.0, 105.0, "Ordered subsweep after 300 exits");
+    num::plt::next();
+    array<real> budgets, ssa_reached, sweep_reached;
+    for (const idx events : {idx(100), idx(300), idx(1000), idx(3000), idx(10000), idx(30000)}) {
+        sweep_options at_budget = coarse;
+        at_budget.maximum_sweeps = events;
+        num::append(budgets, static_cast<real>(events));
+        num::append(ssa_reached, mean_time_reached(ssa_paths(high, walkers, 1, events)));
+        num::append(sweep_reached,
+                    mean_time_reached(run_ensemble(high, walkers, at_budget, final_time, 8).first));
+    }
+    num::plt::plot(budgets, ssa_reached, "SSA", "linespoints pt 5 lw 2 lc rgb '#e67e22'");
+    num::plt::plot(budgets, sweep_reached, "Ordered subsweep",
+                   "linespoints pt 7 lw 2 lc rgb '#2980b9'");
+    num::plt::title("Physical time reached per path");
+    num::plt::xlabel("events per path (reactions, or exits)");
+    num::plt::ylabel("time reached");
+    num::plt::loglog();
+    num::plt::legend("bottom right");
+    num::plt::savefig("toggle_budget.png");
+    for (idx k = 0; k < budgets.size(); ++k)
+        std::cout << "budget " << budgets[k] << ": SSA reached t = " << ssa_reached[k]
+                  << ", subsweep reached t = " << sweep_reached[k] << '\n';
 }
