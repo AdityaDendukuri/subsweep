@@ -1,9 +1,9 @@
-// A system from the outgoing rates of a state, given as a callback
-// `rates(state, visit)` that calls `visit(destination, rate)` once per
-// transition out of `state`. States are their own keys; each walker records
-// its path. A reaction network is better served by reaction.hpp, which
-// knows its predecessors; this one scans the states present to find the
-// rates into a new one.
+// Walkers over a state space given by the outgoing rates of a state: a
+// callback `rates(state, visit)` calls `visit(destination, rate)` once per
+// transition out of `state`. States are their own keys, and each walker
+// records its path. A reaction network is better served by reaction.hpp,
+// which knows its predecessors; this one scans the states present to find
+// the rates into a new one.
 #pragma once
 
 #include "subsweep/algorithm/system.hpp"
@@ -27,11 +27,11 @@ struct trajectory {
 
 template <typename State, rate_matrix<State> R, typename Level = std::nullptr_t,
           typename Stationary = std::nullptr_t>
-class rate_walkers {
+class walkers {
   public:
     using state_type = State;
 
-    rate_walkers(R r, State initial, idx walkers, unsigned seed = 42, Level level = nullptr,
+    walkers(R r, State initial, idx walkers, unsigned seed = 42, Level level = nullptr,
                Stationary stationary = nullptr)
         : r_(std::move(r)), level_(level), stationary_(stationary), paths_(walkers) {
         for (idx t = 0; t < walkers; ++t) {

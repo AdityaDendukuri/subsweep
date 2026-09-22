@@ -33,7 +33,7 @@ run_result run(const reaction_problem &model, idx capacity, bool reuse) {
     options.reuse_factors = reuse;
     run_diagnostics diagnostics;
     const auto start = std::chrono::steady_clock::now();
-    auto system = rate_walkers(reaction_rate_matrix(model.system, model.rates), model.initial, 1,
+    auto system = walkers(reaction_rate_matrix(model.system, model.rates), model.initial, 1,
                               seed, oregonator_level);
     const auto walker = ordered_paths(system, options, 0.0, std::numeric_limits<real>::infinity(),
                                       seed, &diagnostics);

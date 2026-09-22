@@ -24,7 +24,7 @@
 // total outgoing rate (the diagonal of R_bar), the rates from the state to
 // the slots already present (its row) and from them to it (its column),
 // and the level and stationary weight when the block or reversible regime
-// is in use. rate_walkers implements all of this from a row callback.
+// is in use. walkers implements all of this from a row callback.
 #pragma once
 
 #include "subsweep/sweep/subnetwork.hpp"

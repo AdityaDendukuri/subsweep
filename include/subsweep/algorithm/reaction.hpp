@@ -1,7 +1,7 @@
 // A system from a reaction network. A network knows its predecessors: the
 // states that react into x are x - change[r], so the rates into a new slot
 // cost one propensity per reaction instead of a scan over every state
-// present, which is what rate_walkers must do for a model given only by its
+// present, which is what walkers must do for a model given only by its
 // rows.
 //
 // A reaction_model supplies the network and nothing else. `level(x)` and
@@ -33,8 +33,8 @@ template <reaction_model M> class reaction_walkers {
     using model_type = M;
     using state_type = typename M::state_type;
 
-    reaction_walkers(M model, idx walkers, unsigned seed = 42) : model_(std::move(model)) {
-        for (idx w = 0; w < walkers; ++w)
+    reaction_walkers(M model, idx count, unsigned seed = 42) : model_(std::move(model)) {
+        for (idx w = 0; w < count; ++w)
             random_.emplace_back(seed + static_cast<unsigned>(w));
     }
 
