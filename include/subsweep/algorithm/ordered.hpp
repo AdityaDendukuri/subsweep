@@ -70,9 +70,8 @@ void select_active_states(S &s, subnetwork &sn, array<idx> &walker_slot,
                 s.expand(slot, [&](const grown_state &g) {
                     if (!g.fresh)
                         return;
-                    sn.add(g.total_rate, g.row, g.column, g.level, g.stationary);
                     expanded = true;
-                    num::append(next, g.slot);
+                    num::append(next, admit(sn, g));
                 });
             std::sort(next.begin(), next.end(), std::greater<idx>());
             array<idx> admitted;
@@ -160,9 +159,9 @@ array<array<real>> ordered_subsweep(S &s, subnetwork &sn, array<idx> walker_slot
         const double score_seconds = seconds(score_start);
 
         const auto exit_setup_start = clock::now();
-        array<num::categorical_sampler> exit_sampler;
+        array<num::categorical_sampler> pre_exit_sampler;
         for (idx k = 0; k < current.slots.size(); ++k)
-            exit_sampler.emplace_back(solution.exit_law(k).span());
+            pre_exit_sampler.emplace_back(solution.pre_exit_distribution(k).span());
         const double exit_setup_seconds = seconds(exit_setup_start);
 
         // Sample each walker's pre-exit slot and duration; the system samples
@@ -172,17 +171,15 @@ array<array<real>> ordered_subsweep(S &s, subnetwork &sn, array<idx> walker_slot
             if (!unfinished[t])
                 continue;
             const idx k = current.row.at(walker_slot[t]);
-            const idx j = exit_sampler[k](generators[t]);
-            const real duration = solution.duration(k, j);
+            const idx j = pre_exit_sampler[k](generators[t]);
+            const real duration = solution.conditional_mean_duration(k, j);
             if (!(duration > 0.0) || times[t] + duration >= final_time) {
                 times[t] = final_time;
                 continue;
             }
-            const grown_state g = s.grow(t, j, solution.size());
-            if (g.fresh)
-                sn.add(g.total_rate, g.row, g.column, g.level, g.stationary);
+            const grown_state entered = s.enter(t, j, solution.subnetwork_size());
             times[t] += duration;
-            walker_slot[t] = g.slot;
+            walker_slot[t] = admit(sn, entered);
             num::append(jumps[t], times[t]);
             ++sweeps[t];
         }
@@ -208,8 +205,7 @@ ordered_paths(row_system<State, R, Level, Stationary> &s, const sweep_options &o
               real initial_time, real final_time, unsigned seed = 42,
               run_diagnostics *diagnostics = nullptr) {
     subnetwork sn(options);
-    const grown_state &g = s.initial();
-    sn.add(g.total_rate, g.row, g.column, g.level, g.stationary);
+    admit(sn, s.initial());
     const auto jumps = ordered_subsweep(s, sn, array<idx>(s.paths().size(), 0), initial_time,
                                         final_time, seed, diagnostics);
     return s.trajectories(initial_time, jumps, final_time);

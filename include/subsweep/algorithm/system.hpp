@@ -3,18 +3,22 @@
 // them, its random numbers, and whatever it records. Three operations
 // connect the two.
 //
-//   grow(walker, from, n)   The walker leaves the subnetwork through slot
+//   enter(walker, from, n)  The walker leaves the subnetwork through slot
 //                           `from`. Sample one of its transitions whose
 //                           destination lies outside slots [0, n), the
-//                           subnetwork the exit law was computed on, and
-//                           return that destination as a grown_state. A
-//                           destination added since the solve is not fresh.
+//                           subnetwork the sweep was solved on, and return
+//                           that destination as a grown_state: the walker
+//                           enters it. A destination added since the solve
+//                           is already present, so it is not fresh.
 //   discard(j)              Forget slot j. The last slot moves into j, so
 //                           the slots stay [0, n - 1); the subnetwork does
 //                           the same on its side.
 //   expand(slot, visit)     Optional. Place every exterior neighbor of
 //                           `slot` and call visit on each: the layer
 //                           expansion of the paper.
+//
+// `admit` below appends a grown_state to the subnetwork and returns the
+// walker's slot, whether the state was fresh or already present.
 //
 // A grown_state carries what the subnetwork needs to append a slot: the
 // total outgoing rate (the diagonal of R_bar), the rates from the state to
@@ -40,7 +44,7 @@ struct grown_state {
 
 template <typename S>
 concept system = requires(S &s, idx walker, idx slot) {
-    { s.grow(walker, slot, slot) } -> std::same_as<grown_state>;
+    { s.enter(walker, slot, slot) } -> std::same_as<grown_state>;
     { s.discard(slot) };
 };
 
@@ -49,5 +53,12 @@ concept expandable_system =
     system<S> && requires(S &s, idx slot, void (*visit)(const grown_state &)) {
         s.expand(slot, visit);
     };
+
+// The slot of `entered`, appending it when it is a state not yet present.
+[[nodiscard]] inline idx admit(subnetwork &sn, const grown_state &entered) {
+    return entered.fresh ? sn.add(entered.total_rate, entered.row, entered.column, entered.level,
+                                  entered.stationary)
+                         : entered.slot;
+}
 
 } // namespace subsweep

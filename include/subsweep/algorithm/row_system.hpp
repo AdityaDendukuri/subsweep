@@ -41,8 +41,8 @@ class row_system {
     [[nodiscard]] const grown_state &initial() const { return initial_; }
 
     // One transition of `walker` out of slot `from` whose destination lies
-    // outside the slots [0, n), the subnetwork the exit law was computed on.
-    [[nodiscard]] grown_state grow(idx walker, idx from, idx n) {
+    // outside the slots [0, n), the subnetwork the sweep was solved on.
+    [[nodiscard]] grown_state enter(idx walker, idx from, idx n) {
         array<State> destinations;
         array<real> weights;
         r_(states_[from], [&](State destination, real rate) {
@@ -53,7 +53,7 @@ class row_system {
             }
         });
         if (destinations.empty())
-            throw std::runtime_error("grow was asked for an exit of a state that has none");
+            throw std::runtime_error("enter was asked for an exit of a state that has none");
         const idx choice = num::sample_categorical(view<const real>(weights), generators_[walker]);
         num::append(paths_[walker], destinations[choice]);
         return place(std::move(destinations[choice]));

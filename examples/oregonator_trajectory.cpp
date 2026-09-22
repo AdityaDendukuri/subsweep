@@ -54,7 +54,10 @@ struct oregonator_system {
     }
 
 
-    grown_state grow(idx, idx from, idx n) {
+    // enter: the walker leaves through slot `from`. Sample one of its
+    // reactions whose product lies outside the slots [0, n), the subnetwork
+    // the sweep was solved on, and place that product.
+    grown_state enter(idx, idx from, idx n) {
         array<int> reactions;
         array<real> weights;
         for (int r = 0; r < 5; ++r) {
@@ -96,8 +99,7 @@ int main() {
 
     // The subnetwork starts as the initial state alone, in slot 0.
     subnetwork sn(options);
-    grown_state g = sys.place({500, 1000, 2000});
-    idx at = sn.add(g.total_rate, g.row, g.column, g.level);
+    idx at = admit(sn, sys.place({500, 1000, 2000}));
 
     sweep_solution solution;
     array<real> times{0.0};
@@ -106,15 +108,14 @@ int main() {
         // Solve for the current slot: the rows U = EZ and V = EZ^2.
         sn.solve(array<idx>{at}, array<idx>{1}, solution);
 
-        // Sample the pre-exit slot j from beta(j) = w_j U(j) and the sweep's
-        // duration V(j) / U(j).
-        const idx j = num::sample_categorical(solution.exit_law(0).span(), sys.random);
-        num::append(times, times.back() + solution.duration(0, j));
+        // Sample the slot the walker leaves from, with the mean duration of
+        // a sweep that leaves from there.
+        const auto [pre_exit, mean_duration] = solution.sample_pre_exit_from(at, sys.random);
+        num::append(times, times.back() + mean_duration);
 
         // The system samples the product outside the subnetwork; the
-        // subnetwork grows by it, and the walker is there now.
-        g = sys.grow(0, j, sn.size());
-        at = g.fresh ? sn.add(g.total_rate, g.row, g.column, g.level) : g.slot;
+        // subnetwork takes it in, and the walker is there now.
+        at = admit(sn, sys.enter(0, pre_exit, solution.subnetwork_size()));
         num::append(path, sys.states[at]);
 
         // Shed the slot of lowest cut-time score when over capacity. 

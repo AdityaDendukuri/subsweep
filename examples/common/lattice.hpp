@@ -36,7 +36,7 @@ struct lattice_system {
         });
         return slot_of.emplace(s, g.slot), num::append(states, s), g;
     }
-    grown_state grow(idx, idx from, idx n) { // one exit of `from` outside slots [0, n)
+    grown_state enter(idx, idx from, idx n) { // one exit of `from` outside slots [0, n)
         array<site> exits;
         array<real> weights;
         rates(states[from], [&](site t, real rate) {

@@ -10,8 +10,7 @@ using namespace subsweep::examples;
 // visited so far, shed back to capacity by the score: no expansion step.
 real absorption_time(lattice_system &sys, const sweep_options &options) {
     subnetwork sn(options);
-    grown_state g = sys.place({0, 0});
-    idx at = sn.add(g.total_rate, g.row, g.column, g.level);
+    idx at = admit(sn, sys.place({0, 0}));
     sweep_solution solution;
     real time = 0.0;
     while (sn.total_rate(at) > 0.0) {
@@ -26,10 +25,9 @@ real absorption_time(lattice_system &sys, const sweep_options &options) {
             }
         }
         sn.solve(array<idx>{at}, array<idx>{1}, solution);
-        const idx j = num::sample_categorical(solution.exit_law(0).span(), sys.random);
-        time += solution.duration(0, j);
-        g = sys.grow(0, j, sn.size());
-        at = g.fresh ? sn.add(g.total_rate, g.row, g.column, g.level) : g.slot;
+        const auto [pre_exit, mean_duration] = solution.sample_pre_exit_from(at, sys.random);
+        time += mean_duration;
+        at = admit(sn, sys.enter(0, pre_exit, solution.subnetwork_size()));
     }
     return time;
 }
@@ -47,10 +45,8 @@ int main() {
     subnetwork interior(options);
     for (int x = -radius; x < radius; ++x)
         for (int y = -radius; y < radius; ++y)
-            if (norm({x, y}) < radius) {
-                const grown_state g = all.place({x, y});
-                interior.add(g.total_rate, g.row, g.column, g.level);
-            }
+            if (norm({x, y}) < radius)
+                admit(interior, all.place({x, y}));
     const num::vec q = interior.factor().solve(num::vec(interior.size(), 1.0));
     std::cout << "mean absorption time: " << mean << " +- " << std::sqrt((square - mean * mean) / walkers)
               << " (subsweep), " << q[all.slot_of.at({0, 0})] << " (exact)\n";

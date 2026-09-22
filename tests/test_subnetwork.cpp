@@ -34,14 +34,14 @@ void test_discard_moves_the_last_slot() {
     check::done("discard moves the last slot into the hole");
 }
 
-void test_exit_law_and_duration_match_their_definitions() {
+void test_pre_exit_distribution_and_duration_match_their_definitions() {
     subnetwork sn = fixtures::birth_death(order, {});
     const num::mat z = inverse(sn);
     const num::vec w = sn.exit_rates();
     const array<idx> current{0, 3, 4, 8}, counts{1, 2, 1, 3};
     const sweep_solution solution = sn.solve(current, counts);
     for (idx k = 0; k < current.size(); ++k) {
-        const num::vec law = solution.exit_law(k);
+        const num::vec beta = solution.pre_exit_distribution(k);
         real total = 0.0;
         for (idx j = 0; j < order; ++j) {
             check::close(solution.occupation(k, j), z(current[k], j), "U = EZ", 1e-11);
@@ -49,20 +49,20 @@ void test_exit_law_and_duration_match_their_definitions() {
             for (idx l = 0; l < order; ++l)
                 z2 += z(current[k], l) * z(l, j);
             check::close(solution.second_occupation(k, j), z2, "V = EZ^2", 1e-10);
-            check::close(law[j], w[j] * z(current[k], j), "beta_k(j) = w_j U(k,j)", 1e-11);
-            total += law[j];
+            check::close(beta[j], w[j] * z(current[k], j), "beta_k(j) = w_j U(k,j)", 1e-11);
+            total += beta[j];
         }
-        check::close(total, 1.0, "the exit law is normalized", 1e-11);
+        check::close(total, 1.0, "the pre-exit distribution is normalized", 1e-11);
         for (idx j : {idx(0), idx(order - 1)})
-            check::close(solution.duration(k, j),
+            check::close(solution.conditional_mean_duration(k, j),
                          solution.second_occupation(k, j) / solution.occupation(k, j),
-                         "duration is V/U", 1e-12);
+                         "the conditional mean duration is V/U", 1e-12);
         const sweep_solution alone = sn.solve(array<idx>{current[k]}, array<idx>{1});
         for (idx j = 0; j < order; ++j)
             check::close(alone.occupation(0, j), solution.occupation(k, j), "grouped rows", 1e-12);
     }
     check::close(solution.rho[3], 2.0 / 7.0, "rho is the walker fraction", 1e-15);
-    check::done("exit law, duration, and grouped rows match their definitions");
+    check::done("the pre-exit distribution, the durations, and the grouped rows match their definitions");
 }
 
 void test_scores_match_their_definitions() {
@@ -195,7 +195,7 @@ void test_reuse_reproduces_fresh_solves() {
 int main() {
     std::printf("subsweep subnetwork\n");
     test_discard_moves_the_last_slot();
-    test_exit_law_and_duration_match_their_definitions();
+    test_pre_exit_distribution_and_duration_match_their_definitions();
     test_scores_match_their_definitions();
     test_lowest_scores_break_ties_toward_the_highest_level();
     test_reuse_reproduces_fresh_solves();
