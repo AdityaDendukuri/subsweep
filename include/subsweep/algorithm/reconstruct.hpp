@@ -22,11 +22,9 @@ struct chain_link {
     num::vec arrival_scale; // empty means one
 };
 
-// With `normalize` the density is scaled to unit mass over the chain; without
-// it the mass is the probability of not having been absorbed or lost.
+// The density is scaled to unit mass over the chain.
 [[nodiscard]] inline table<idx, real> reconstruct(const array<chain_link> &chain, idx start,
-                                                   real time, idx modes = 14,
-                                                   bool normalize = true) {
+                                                   real time, idx modes = 14) {
     if (chain.empty())
         throw std::invalid_argument("reconstruction needs at least one link");
     if (!(time > 0.0))
@@ -62,7 +60,7 @@ struct chain_link {
         value = std::max(0.0, value);
         total += value;
     }
-    if (normalize && total > 0.0)
+    if (total > 0.0)
         for (auto &[label, value] : density)
             value /= total;
     return density;

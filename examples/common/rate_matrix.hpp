@@ -1,5 +1,5 @@
-// Rate matrices as row callbacks for the paper's problems: reaction models,
-// sparse matrices, graph Laplacians, and absorbing targets.
+// Rate matrices as row callbacks for the paper's problems: reaction models
+// and graph Laplacians.
 #pragma once
 
 #include "subsweep/subsweep.hpp"
@@ -29,20 +29,6 @@ template <typename State = num::multi_index, typename Model, typename Rates>
     };
 }
 
-// R from a sparse matrix: entry (i, j), i != j, is the rate from i to j.
-template <typename State = num::multi_index>
-[[nodiscard]] auto sparse_rate_matrix(const num::spmat &entries) {
-    return [&entries](const State &state, auto &&visit) {
-        const idx i = static_cast<idx>(state[0]);
-        for (auto k = entries.row_ptr()[i]; k < entries.row_ptr()[i + 1]; ++k) {
-            const idx j = static_cast<idx>(entries.col_idx()[k]);
-            const real rate = static_cast<real>(entries.values()[k]);
-            if (j != i && rate > 0.0)
-                visit(State{static_cast<int>(j)}, rate);
-        }
-    };
-}
-
 // A reversible R from a symmetric graph Laplacian L and h = sqrt(pi): the
 // rate from a to b is -L(a,b) h_b / h_a.
 template <typename State = num::multi_index>
@@ -63,15 +49,6 @@ template <typename State = num::multi_index>
     return [h](const State &state) {
         const real value = h[static_cast<idx>(state[0])];
         return value * value;
-    };
-}
-
-// R with the states satisfying `predicate` made absorbing.
-template <typename R, typename Predicate>
-[[nodiscard]] auto absorbing(R r, Predicate predicate) {
-    return [r = std::move(r), predicate = std::move(predicate)](const auto &state, auto &&visit) {
-        if (!predicate(state))
-            r(state, visit);
     };
 }
 

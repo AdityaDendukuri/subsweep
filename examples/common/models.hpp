@@ -53,8 +53,6 @@ inline reaction_model toggle_switch(real scale, state initial) {
             initial};
 }
 
-inline idx toggle_level(const state &x) { return static_cast<idx>(x[0]); }
-
 // Substrate and enzyme bind, unbind, and form product.
 inline reaction_model michaelis_menten() {
     return {{.changes = {{-1, -1, 1, 0}, {1, 1, -1, 0}, {0, 1, -1, 1}},

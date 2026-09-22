@@ -105,13 +105,6 @@ class woodbury {
         }
     }
 
-    [[nodiscard]] num::mat right_solve(const num::mat &rows) const {
-        num::mat solution = rows;
-        num::vec scratch;
-        right_solve(solution, scratch);
-        return solution;
-    }
-
     template <typename RightHandSide>
     [[nodiscard]] RightHandSide solve_transpose(const RightHandSide &rhs) const {
         using namespace num::ops;

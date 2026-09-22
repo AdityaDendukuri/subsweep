@@ -205,11 +205,9 @@ unordered_subsweep(const R &r, const State &initial, int count, sweep_options op
 
 template <typename State>
 [[nodiscard]] transient_distribution<State>
-reconstruct_distribution(const unordered_chain<State> &chain, real time, idx modes = 14,
-                         bool normalize = true) {
+reconstruct_distribution(const unordered_chain<State> &chain, real time, idx modes = 14) {
     transient_distribution<State> out{chain.states, num::vec(chain.states.size(), 0.0)};
-    for (const auto &[label, value] :
-         reconstruct(chain.links, chain.start, time, modes, normalize))
+    for (const auto &[label, value] : reconstruct(chain.links, chain.start, time, modes))
         out.probability[label] = value;
     return out;
 }

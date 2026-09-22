@@ -80,15 +80,6 @@ struct sweep_solution {
                 u[j] += rho[current[k]] * occupation(k, j);
         return u;
     }
-
-    // w_j u_j: the exit flux through each pre-exit slot under rho.
-    [[nodiscard]] num::vec exit_flux() const {
-        num::vec flux(subnetwork_size(), 0.0);
-        const num::vec u = mean_occupation();
-        for (idx j = 0; j < subnetwork_size(); ++j)
-            flux[j] = std::max(0.0, exit_rates[j] * u[j]);
-        return flux;
-    }
 };
 
 } // namespace subsweep
