@@ -1,7 +1,10 @@
 // The genetic toggle switch with a hand-written ensemble loop: m walkers
 // share one subnetwork per sweep, which is Algorithm 1 of the paper. The
 // system below implements the concept of system.hpp over a reaction model.
-// SSA paths are drawn alongside for the phase plane.
+// The same number of independent SSA paths is drawn alongside, unfiltered,
+// with the escape counts and the event counts of both printed: at this
+// barrier both methods leave the U basin at the same rate, and the sweep
+// does it with orders of magnitude fewer events.
 #include "common/models.hpp"
 #include "common/summary.hpp"
 #include "ssa/ssa.hpp"
@@ -200,21 +203,33 @@ std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_model &m, 
 namespace {
 
 constexpr real final_time = 500.0;
-constexpr idx shown = 15;
+constexpr int basin = 30; // V count that counts as having left the U basin
 
-array<markovkit::trajectory> ssa_paths(const reaction_model &m, unsigned first_seed,
-                                       int trapped_below = -1) {
-    array<markovkit::trajectory> paths;
-    for (unsigned seed = first_seed; paths.size() < shown && seed < first_seed + 100; ++seed) {
-        auto path = ssa::gillespie(m.system, m.rates, m.initial, 0.0, final_time,
-                                   static_cast<int>(seed), 100000);
+array<markovkit::trajectory> ssa_paths(const reaction_model &m, idx paths, unsigned first_seed) {
+    array<markovkit::trajectory> result;
+    for (idx p = 0; p < paths; ++p)
+        num::append(result, ssa::gillespie(m.system, m.rates, m.initial, 0.0, final_time,
+                                           static_cast<int>(first_seed + p), 10000000));
+    return result;
+}
+
+// How many paths left the U basin, and what they cost.
+template <typename Paths> idx escaped(const Paths &paths) {
+    idx count = 0;
+    for (const auto &path : paths) {
         int highest = 0;
         for (const state &x : path.states)
             highest = std::max(highest, x[1]);
-        if (trapped_below < 0 || highest < trapped_below)
-            num::append(paths, std::move(path));
+        count += highest >= basin ? 1 : 0;
     }
-    return paths;
+    return count;
+}
+
+template <typename Paths> idx transitions(const Paths &paths) {
+    idx total = 0;
+    for (const auto &path : paths)
+        total += path.states.size() - 1;
+    return total;
 }
 
 } // namespace
@@ -230,21 +245,35 @@ int main() {
                              .maximum_sweeps = 100000,
                              .regime = solve_regime::block};
 
+    // Every path is drawn, so the panels of a row are the same ensemble size
+    // sampled two ways.
+    constexpr idx walkers = 50;
+    const auto high_ssa = ssa_paths(high, walkers, 1);
+    const auto high_sweep = run_ensemble(high, walkers, coarse, final_time, 8).first;
+    const auto low_ssa = ssa_paths(low, walkers, 10);
+    const auto low_sweep = run_ensemble(low, walkers, fine, final_time, 42).first;
+
     num::plt::subplot(2, 2);
-    phase_panel(ssa_paths(high, 1, 30), shown, "SSA trajectories", "#e67e22", high.initial, 76.0,
-                83.0, 105.0, "High barrier (s=0.20): SSA");
+    phase_panel(high_ssa, walkers, "SSA trajectories", "#e67e22", high.initial, 76.0, 83.0, 105.0,
+                "High barrier (s=0.20): SSA");
     num::plt::next();
-    phase_panel(run_ensemble(high, 50, coarse, final_time, 8).first, shown,
-                "Ordered subsweep trajectories", "#2980b9", high.initial, 76.0, 83.0, 105.0,
-                "High barrier (s=0.20): ordered subsweep");
+    phase_panel(high_sweep, walkers, "Ordered subsweep trajectories", "#2980b9", high.initial,
+                76.0, 83.0, 105.0, "High barrier (s=0.20): ordered subsweep");
     num::plt::next();
-    phase_panel(ssa_paths(low, 10), shown, "SSA trajectories", "#e67e22", low.initial, 30.5, 33.5,
-                45.0, "Low barrier (s=0.08): SSA");
+    phase_panel(low_ssa, walkers, "SSA trajectories", "#e67e22", low.initial, 30.5, 33.5, 45.0,
+                "Low barrier (s=0.08): SSA");
     num::plt::next();
-    phase_panel(run_ensemble(low, shown, fine, final_time, 42).first, shown,
-                "Ordered subsweep trajectories", "#2980b9", low.initial, 30.5, 33.5, 45.0,
-                "Low barrier (s=0.08): ordered subsweep");
+    phase_panel(low_sweep, walkers, "Ordered subsweep trajectories", "#2980b9", low.initial, 30.5,
+                33.5, 45.0, "Low barrier (s=0.08): ordered subsweep");
     num::plt::savefig("toggle_trajectories.png");
+
+    for (const auto &[label, ssa_paths_of, sweep_paths_of] :
+         {std::tuple{"high barrier", &high_ssa, &high_sweep},
+          std::tuple{"low barrier", &low_ssa, &low_sweep}})
+        std::cout << label << ": left the U basin, SSA " << escaped(*ssa_paths_of) << "/" << walkers
+                  << " in " << transitions(*ssa_paths_of) << " reaction events, subsweep "
+                  << escaped(*sweep_paths_of) << "/" << walkers << " in "
+                  << transitions(*sweep_paths_of) << " exits\n";
 
     // What a sweep costs as the ensemble grows: the distinct current slots,
     // which is the number of rows one solve produces for all m walkers.
