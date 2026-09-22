@@ -46,11 +46,11 @@ std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_problem &m
         // The distinct slots the unfinished walkers occupy, with how many
         // walkers sit at each: the current states of this sweep.
         array<idx> current, counts;
-        table<idx, idx> row_of;
+        table<idx, idx> current_index;
         for (idx w = 0; w < walkers; ++w) {
             if (time[w] >= final_time || sn.total_rate(at[w]) <= 0.0)
                 continue;
-            const auto [entry, added] = row_of.emplace(at[w], current.size());
+            const auto [entry, added] = current_index.emplace(at[w], current.size());
             if (added) {
                 num::append(current, at[w]);
                 num::append(counts, idx(0));
@@ -73,7 +73,7 @@ std::pair<array<trajectory<state>>, real> run_ensemble(const reaction_problem &m
         // Each walker draws its own pre-exit slot and mean duration from the
         // row it shares, then enters a state outside this subnetwork.
         for (idx w = 0; w < walkers; ++w) {
-            if (!row_of.contains(at[w]) || time[w] >= final_time)
+            if (!current_index.contains(at[w]) || time[w] >= final_time)
                 continue;
             const auto [pre_exit, mean_duration] =
                 solution.sample_pre_exit_from(at[w], sys.random(w));

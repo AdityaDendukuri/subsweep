@@ -1,6 +1,7 @@
 // The first-exit quantities of one sweep for the current slots i_1..i_d:
-// U = EZ, V = EZ^2, the exit rates w, and what follows from them. A row k
-// of U and V belongs to current slot i_k; `row_of` maps the slot back.
+// U = EZ, V = EZ^2, the exit rates w, and what follows from them. The
+// occupations of current state i_k are indexed by k, and `current_index`
+// maps a slot back to its k.
 #pragma once
 
 #include "subsweep/types.hpp"
@@ -31,8 +32,8 @@ struct sweep_solution {
     // Slots of the subnetwork this sweep was solved on.
     [[nodiscard]] idx subnetwork_size() const { return exit_rates.size(); }
 
-    // The row of U and V belonging to current slot i.
-    [[nodiscard]] idx row_of(idx slot) const {
+    // Which current state a slot is, the k of i_k.
+    [[nodiscard]] idx current_index(idx slot) const {
         for (idx k = 0; k < current.size(); ++k)
             if (current[k] == slot)
                 return k;
@@ -41,11 +42,11 @@ struct sweep_solution {
 
     // beta_k(j) = w_j U(k,j), normalized: the distribution of the slot the
     // walker leaves the subnetwork from, not of its destination.
-    [[nodiscard]] num::vec pre_exit_distribution(idx row) const {
+    [[nodiscard]] num::vec pre_exit_distribution(idx k) const {
         num::vec beta(subnetwork_size(), 0.0);
         real mass = 0.0;
         for (idx j = 0; j < subnetwork_size(); ++j) {
-            beta[j] = std::max(0.0, exit_rates[j] * occupation(row, j));
+            beta[j] = std::max(0.0, exit_rates[j] * occupation(k, j));
             mass += beta[j];
         }
         if (!(mass > 0.0))
@@ -57,19 +58,19 @@ struct sweep_solution {
 
     // E[tau | X_0 = i_k, X_{tau-} = j] = V(k,j) / U(k,j): the mean duration
     // of a sweep that starts at i_k and leaves from j.
-    [[nodiscard]] real conditional_mean_duration(idx row, idx pre_exit_slot) const {
-        const real u = occupation(row, pre_exit_slot);
-        return u > 0.0 ? second_occupation(row, pre_exit_slot) / u : 0.0;
+    [[nodiscard]] real conditional_mean_duration(idx k, idx pre_exit_slot) const {
+        const real u = occupation(k, pre_exit_slot);
+        return u > 0.0 ? second_occupation(k, pre_exit_slot) / u : 0.0;
     }
 
     // One draw from beta for the walker at `slot`, with the mean duration
     // that goes with it. This is the pair an ordered sweep advances by.
     template <typename RNG>
     [[nodiscard]] sampled_pre_exit sample_pre_exit_from(idx slot, RNG &random) const {
-        const idx row = row_of(slot);
-        const num::vec beta = pre_exit_distribution(row);
+        const idx k = current_index(slot);
+        const num::vec beta = pre_exit_distribution(k);
         const idx pre_exit_slot = num::sample_categorical(beta.span(), random);
-        return {pre_exit_slot, conditional_mean_duration(row, pre_exit_slot)};
+        return {pre_exit_slot, conditional_mean_duration(k, pre_exit_slot)};
     }
 
     // u = Z^T rho = sum_k rho_k U(k, .).

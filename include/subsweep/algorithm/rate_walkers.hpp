@@ -27,11 +27,11 @@ struct trajectory {
 
 template <typename State, rate_matrix<State> R, typename Level = std::nullptr_t,
           typename Stationary = std::nullptr_t>
-class row_system {
+class rate_walkers {
   public:
     using state_type = State;
 
-    row_system(R r, State initial, idx walkers, unsigned seed = 42, Level level = nullptr,
+    rate_walkers(R r, State initial, idx walkers, unsigned seed = 42, Level level = nullptr,
                Stationary stationary = nullptr)
         : r_(std::move(r)), level_(level), stationary_(stationary), paths_(walkers) {
         for (idx t = 0; t < walkers; ++t) {

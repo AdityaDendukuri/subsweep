@@ -75,11 +75,11 @@ struct sweep_diagnostics {
     idx block_count = 0;
     idx reused_prefix_blocks = 0;
     idx reused_prefix_states = 0;
-    idx reused_current_rows = 0;
+    idx reused_occupations = 0;
     double selection_seconds = 0.0;
     double restriction_and_factor_seconds = 0.0;
     double factor_update_seconds = 0.0;
-    double current_rows_seconds = 0.0;
+    double occupation_seconds = 0.0;
     double score_seconds = 0.0;
     double exit_setup_seconds = 0.0;
     double sampling_seconds = 0.0;

@@ -1,6 +1,7 @@
 // What reusing a factorization across sweeps needs: the retained base
-// (matrix, factor, per-slot generation, cached current-state rows), the
-// workspace the solves run in, and the cached-row update with its checks.
+// (matrix, factor, per-slot generation, the occupations of the current
+// states), the workspace the solves run in, and the update of those
+// occupations with its checks.
 #pragma once
 
 #include "subsweep/linear/factorization.hpp"
@@ -33,7 +34,7 @@ inline void copy_into(num::mat &dst, const num::mat &src) {
 
 } // namespace detail
 
-struct cached_rows {
+struct cached_occupations {
     array<idx> slots;
     num::mat occupation, second_occupation;
 };
@@ -42,20 +43,20 @@ struct reuse_base {
     num::spmat matrix;
     array<idx> generation;
     factorization factor;
-    std::optional<cached_rows> rows;
+    std::optional<cached_occupations> rows;
     std::optional<num::vec> diagonal;
 };
 
 struct sweep_workspace {
-    num::mat u, v;                        // cached rows under update
-    num::mat indicators, columns, uf, vf; // basis solves for current rows
+    num::mat u, v;                        // the cached occupations under update
+    num::mat indicators, columns, uf, vf; // basis solves for the current states
     num::vec ones, indicator, row, second;
-    row_workspace rows;
+    occupation_workspace rows;
 };
 
-// U = E Z and V = E Z^2 for `slots`, as rows, from column solves
+// U = E Z and V = E Z^2 for `slots`, from the column solves
 //   Z^T E^T and Z^T (Z^T E^T) transposed into place.
-inline void current_rows(const factorization &solver, view<const idx> slots, num::mat &u,
+inline void current_occupations(const factorization &solver, view<const idx> slots, num::mat &u,
                          num::mat &v, sweep_workspace &work) {
     const idx n = solver.size(), d = slots.size();
     num::mat &indicators = work.indicators, &columns = work.columns;
@@ -75,7 +76,7 @@ inline void current_rows(const factorization &solver, view<const idx> slots, num
             v(k, j) = columns(j, k);
 }
 
-inline void current_rows(const woodbury &solver, view<const idx> slots, num::mat &u,
+inline void current_occupations(const woodbury &solver, view<const idx> slots, num::mat &u,
                          num::mat &v) {
     num::mat indicators(solver.size(), slots.size(), 0.0);
     for (idx k = 0; k < slots.size(); ++k)
@@ -95,7 +96,7 @@ inline void current_rows(const woodbury &solver, view<const idx> slots, num::mat
     return changed;
 }
 
-// A cached row applies to a slot only if it still holds the base's state.
+// A cached occupation applies to a slot only if it still holds the base's state.
 [[nodiscard]] inline std::optional<idx> cached_row_of(const reuse_base &base,
                                                       view<const idx> generation, idx slot) {
     if (!base.rows || base.generation[slot] != generation[slot])
@@ -106,8 +107,8 @@ inline void current_rows(const woodbury &solver, view<const idx> slots, num::mat
     return std::nullopt;
 }
 
-// Use cached rows when p_r < d_c, or p_r < 2 d_c if the Woodbury data already exist.
-[[nodiscard]] inline bool row_reuse_is_profitable(const reuse_base &base,
+// Use the cached occupations when p_r < d_c, or p_r < 2 d_c if the Woodbury data already exist.
+[[nodiscard]] inline bool occupation_reuse_is_profitable(const reuse_base &base,
                                                   view<const idx> generation,
                                                   view<const idx> current, idx changed,
                                                   bool woodbury_already_formed) {
@@ -118,8 +119,8 @@ inline void current_rows(const woodbury &solver, view<const idx> slots, num::mat
     return matched != 0 && (woodbury_already_formed ? rank < 2 * matched : rank < matched);
 }
 
-// Cached rows updated by Woodbury for the current slots that persist, solved
-// fresh for the others; every updated row is checked against R_bar. False
+// The cached occupations updated by Woodbury for the current slots that
+// persist, solved fresh for the others, each checked against R_bar. False
 // when a residual exceeds the tolerance, leaving `out` untouched.
 [[nodiscard]] inline bool reuse_cached_rows(const reuse_base &base, view<const idx> generation,
                                             const woodbury &wb, view<const idx> current,
@@ -145,13 +146,13 @@ inline void current_rows(const woodbury &solver, view<const idx> slots, num::mat
             ur(row, j) = base.rows->occupation(matched_cached[row], j);
             vr(row, j) = base.rows->second_occupation(matched_cached[row], j);
         }
-    update_rows(wb, ur, vr, work.rows);
+    update_occupations(wb, ur, vr, work.rows);
 
     num::mat &uf = work.uf, &vf = work.vf;
     if (!fresh_slots.empty())
-        current_rows(updated, fresh_slots, uf, vf, work);
+        current_occupations(updated, fresh_slots, uf, vf, work);
 
-    num::mat &u = work.indicators, &v = work.columns; // free after current_rows
+    num::mat &u = work.indicators, &v = work.columns; // free after current_occupations
     detail::shape(u, current.size(), n);
     detail::shape(v, current.size(), n);
     for (idx row = 0; row < matched.size(); ++row)
@@ -181,7 +182,7 @@ inline void current_rows(const woodbury &solver, view<const idx> slots, num::mat
     }
     detail::copy_into(out.occupation, u);
     detail::copy_into(out.second_occupation, v);
-    out.diagnostics.reused_current_rows = matched.size();
+    out.diagnostics.reused_occupations = matched.size();
     return true;
 }
 

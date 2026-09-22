@@ -91,7 +91,7 @@ class woodbury {
         return *transpose_right_squared_;
     }
 
-    // Y <- Y G^-1 for a block of rows Y: each row solves G^T x = y in place.
+    // Y <- Y G^-1 for a block Y: each of its rows solves G^T x = y in place.
     void right_solve(num::mat &rows, num::vec &scratch) const {
         const idx p = rank();
         if (scratch.size() != p)
@@ -147,18 +147,18 @@ class woodbury {
     mutable std::optional<num::mat> inverse_left_, transpose_right_squared_;
 };
 
-// Scratch for the cached-row update: two d x p blocks and a rank-p vector,
-// resized on demand and reused across sweeps.
-struct row_workspace {
+// Scratch for that update: two d x p blocks and a rank-p vector, resized on
+// demand and reused across sweeps.
+struct occupation_workspace {
     num::mat c, e;
     num::vec scratch;
 };
 
-// The cached update of current-state rows U_b = E Z_b, V_b = E Z_b^2 to the
-// corrected matrix, in place: with B = Z_b^T Q, D = Z_b^T Z_b^T Q, G = I + P^T B,
+// The cached update of the current states' occupations U_b = E Z_b,
+// V_b = E Z_b^2 to the corrected matrix, in place: with B = Z_b^T Q, D = Z_b^T Z_b^T Q, G = I + P^T B,
 //   C = U_b P G^-1,  U = U_b - C B^T,  V = V_b - C D^T,  V -= (V P G^-1) B^T.
 // `u` and `v` hold U_b and V_b on entry and U and V on exit.
-inline void update_rows(const woodbury &wb, num::mat &u, num::mat &v, row_workspace &work) {
+inline void update_occupations(const woodbury &wb, num::mat &u, num::mat &v, occupation_workspace &work) {
     const idx d = u.rows(), p = wb.rank();
     if (work.c.rows() != d || work.c.cols() != p) {
         work.c = num::mat(d, p, 0.0);

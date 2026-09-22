@@ -176,7 +176,7 @@ void test_reuse_reproduces_fresh_solves() {
             const sweep_solution c = reused.solve(current, counts), d = fresh.solve(current, counts);
             check::that(c.diagnostics.reuse_accepted, "reuse was accepted again");
             if (regime == solve_regime::block)
-                check::that(c.diagnostics.reused_current_rows == 5, "cached rows were updated");
+                check::that(c.diagnostics.reused_occupations == 5, "cached rows were updated");
             for (idx k = 0; k < current.size(); ++k)
                 for (idx j = 0; j < order; ++j) {
                     check::close(c.occupation(k, j), d.occupation(k, j), "cached U", 1e-10);

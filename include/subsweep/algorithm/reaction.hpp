@@ -1,7 +1,7 @@
 // A system from a reaction network. A network knows its predecessors: the
 // states that react into x are x - change[r], so the rates into a new slot
 // cost one propensity per reaction instead of a scan over every state
-// present, which is what row_system must do for a model given only by its
+// present, which is what rate_walkers must do for a model given only by its
 // rows.
 //
 // A reaction_model supplies the network and nothing else. `level(x)` and

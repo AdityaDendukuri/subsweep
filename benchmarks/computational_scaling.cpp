@@ -21,7 +21,7 @@ struct run_result {
     double wall = 0.0;
     idx reuse_updates = 0, fresh_factorizations = 0;
     double mean_block_prefix = 0.0, mean_state_prefix = 0.0;
-    double selection = 0.0, restriction_factor = 0.0, factor_update = 0.0, current_rows = 0.0,
+    double selection = 0.0, restriction_factor = 0.0, factor_update = 0.0, current_occupations = 0.0,
            score = 0.0, exit_setup = 0.0, sampling = 0.0;
 };
 
@@ -33,7 +33,7 @@ run_result run(const reaction_problem &model, idx capacity, bool reuse) {
     options.reuse_factors = reuse;
     run_diagnostics diagnostics;
     const auto start = std::chrono::steady_clock::now();
-    auto system = row_system(reaction_rate_matrix(model.system, model.rates), model.initial, 1,
+    auto system = rate_walkers(reaction_rate_matrix(model.system, model.rates), model.initial, 1,
                               seed, oregonator_level);
     const auto walker = ordered_paths(system, options, 0.0, std::numeric_limits<real>::infinity(),
                                       seed, &diagnostics);
@@ -53,7 +53,7 @@ run_result run(const reaction_problem &model, idx capacity, bool reuse) {
         result.selection += sweep.selection_seconds;
         result.restriction_factor += sweep.restriction_and_factor_seconds;
         result.factor_update += sweep.factor_update_seconds;
-        result.current_rows += sweep.current_rows_seconds;
+        result.current_occupations += sweep.occupation_seconds;
         result.score += sweep.score_seconds;
         result.exit_setup += sweep.exit_setup_seconds;
         result.sampling += sweep.sampling_seconds;
@@ -94,7 +94,7 @@ int main(int argc, char **argv) {
             << reuse.mean_block_prefix << ',' << reuse.mean_state_prefix;
         for (const run_result *result : {&scratch, &reuse})
             csv << ',' << result->selection << ',' << result->restriction_factor << ','
-                << result->factor_update << ',' << result->current_rows << ',' << result->score
+                << result->factor_update << ',' << result->current_occupations << ',' << result->score
                 << ',' << result->exit_setup << ',' << result->sampling;
         csv << '\n';
         std::cout << std::setw(8) << capacity << std::fixed << std::setprecision(4) << std::setw(13)

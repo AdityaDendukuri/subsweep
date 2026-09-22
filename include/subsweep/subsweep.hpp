@@ -5,13 +5,13 @@
 //   linear/               one R_bar: factorization, reversible similarity, probe, Woodbury
 //   sweep/                one sweep: solution, shedding, reuse, the subnetwork
 //   algorithm/            the paper's algorithms on a system: ordered, unordered, reconstruct;
-//                         row_system and reaction.hpp implement the system concept
+//                         rate_walkers and reaction.hpp implement the system concept
 #pragma once
 
 #include "subsweep/algorithm/ordered.hpp"
 #include "subsweep/algorithm/reaction.hpp"
 #include "subsweep/algorithm/reconstruct.hpp"
-#include "subsweep/algorithm/row_system.hpp"
+#include "subsweep/algorithm/rate_walkers.hpp"
 #include "subsweep/algorithm/system.hpp"
 #include "subsweep/algorithm/unordered.hpp"
 #include "subsweep/linear/factorization.hpp"

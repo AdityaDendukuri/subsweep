@@ -179,7 +179,7 @@ class subnetwork {
         double fresh_seconds = 0.0;
 
         const auto solve_all = [&](const factorization &solver) {
-            current_rows(solver, current, out.occupation, out.second_occupation, work_);
+            current_occupations(solver, current, out.occupation, out.second_occupation, work_);
             if (cut_time) {
                 if (!out.exit_time)
                     out.exit_time.emplace();
@@ -196,7 +196,7 @@ class subnetwork {
 
         if (reusable && changed.empty()) {
             out.diagnostics.reuse_attempted = accepted = true;
-            current_rows(base_->factor, current, out.occupation, out.second_occupation, work_);
+            current_occupations(base_->factor, current, out.occupation, out.second_occupation, work_);
             if (cut_time) {
                 if (!out.exit_time)
                     out.exit_time.emplace();
@@ -220,7 +220,7 @@ class subnetwork {
             } else {
                 accepted = true;
                 const bool diagonal_by_woodbury = cut_time && base_->diagonal.has_value();
-                const bool rows_by_woodbury = row_reuse_is_profitable(
+                const bool rows_by_woodbury = occupation_reuse_is_profitable(
                     *base_, generation_, current, changed.size(), diagonal_by_woodbury);
                 std::optional<woodbury> wb;
                 if (diagonal_by_woodbury || rows_by_woodbury)
@@ -230,7 +230,7 @@ class subnetwork {
                     reused = reuse_cached_rows(*base_, generation_, *wb, current, *updated, R,
                                                options_.reuse_residual, work_, out);
                 if (!reused)
-                    current_rows(*updated, current, out.occupation, out.second_occupation, work_);
+                    current_occupations(*updated, current, out.occupation, out.second_occupation, work_);
                 if (cut_time) {
                     out.exit_time = wb ? wb->solve(ones) : updated->solve(ones);
                     out.diagonal = diagonal_by_woodbury ? wb->diagonal(base_->diagonal->span())
@@ -244,7 +244,7 @@ class subnetwork {
                     out.diagnostics.reuse_attempted = true;
                     const woodbury wb(base_->factor, row_column_delta(base_->matrix, R, changed));
                     num::mat u, v;
-                    current_rows(wb, current, u, v);
+                    current_occupations(wb, current, u, v);
                     num::vec &indicator = work_.indicator, &first_row = work_.row;
                     detail::shape(indicator, size());
                     detail::shape(first_row, size());
@@ -273,14 +273,14 @@ class subnetwork {
         out.diagnostics.reuse_accepted = accepted;
         out.diagnostics.fresh_factorization = !accepted;
         out.diagnostics.restriction_and_factor_seconds += fresh_seconds;
-        out.diagnostics.current_rows_seconds =
+        out.diagnostics.occupation_seconds =
             seconds(rows_start) - out.diagnostics.factor_update_seconds - fresh_seconds;
 
         // A fresh or exactly updated factorization becomes the base; the block
         // regime also keeps the current-state rows for the cached update.
         if (options_.reuse_factors) {
             if (keep) {
-                std::optional<cached_rows> rows = base_ ? std::move(base_->rows) : std::nullopt;
+                std::optional<cached_occupations> rows = base_ ? std::move(base_->rows) : std::nullopt;
                 base_.emplace(reuse_base{R, generation_, std::move(*keep), std::move(rows),
                                          out.diagonal});
                 if (base_->factor.kind() == solve_regime::block)
