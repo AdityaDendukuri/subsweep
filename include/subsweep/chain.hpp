@@ -2,16 +2,22 @@
 #pragma once
 
 #include "container/multi_index.hpp"
-#include "subsweep/options.hpp"
+#include "container/vector.hpp"
+#include "core/types.hpp"
 #include <concepts>
-#include <functional>
 #include <utility>
 
 namespace subsweep {
 
 using counts = num::multi_index;
+using num::array;
+using num::idx;
+using num::key_set;
+using num::real;
+using num::table;
+using num::view;
 
-// States are values because restrictions and sampled boundaries own them. The
+// States are values because subnetworks and sampled boundaries own them. The
 // default state index is hash based; a later overload can admit a custom index
 // without changing the rate-oracle or solver concepts.
 template <typename State>
@@ -26,19 +32,27 @@ template <typename Rates, typename State>
 concept rate_oracle =
     markov_state<State> && std::invocable<const Rates &, const State &, void (*)(State, real)>;
 
-// Optional information used only by a numerical regime. Neither changes the
-// Markov chain or the first-exit law.
-template <typename State>
-struct matrix_structure {
-    std::function<idx(const State &)> level;
-    std::function<real(const State &)> reversible_weight;
+// A rate oracle may specialize matrix assembly. `total_rate(x)` supplies R_xx
+// without enumerating the exterior, while `internal_rates` visits only rates
+// from x to states already in D. The ordinary rate callback is still used to
+// draw an exterior transition after the pre-exit state has been sampled.
+template <typename Rates, typename State>
+concept rate_matrix_source =
+    rate_oracle<Rates, State> &&
+    requires(const Rates &rates, const State &state, view<const State> states) {
+    {rates.total_rate(state)}->std::convertible_to<real>;
+    rates.internal_rates(state, states, static_cast<void (*)(State, real)>(nullptr));
 };
 
 template <typename State, rate_oracle<State> Rates>
 [[nodiscard]] real total_rate(const Rates &rates, const State &state) {
-    real total = 0.0;
-    rates(state, [&](const State &, real rate) { total += rate; });
-    return total;
+    if constexpr (requires { rates.total_rate(state); }) {
+        return static_cast<real>(rates.total_rate(state));
+    } else {
+        real total = 0.0;
+        rates(state, [&](const State &, real rate) { total += rate; });
+        return total;
+    }
 }
 
 // Convenience adapter for a reaction network x -> x + change[r].

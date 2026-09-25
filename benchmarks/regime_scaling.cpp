@@ -1,10 +1,7 @@
-// Wall time of 1,000 ordered sweeps of one Oregonator walker in each of the
-// three regimes, against the capacity. The regimes sample the same walker
-// from the same seed, so what differs is only the cost: the dense regime
-// factors R_bar and corrects by Woodbury, the block regime refactors from
-// the first changed level, and the sparse regime refactors every sweep.
-#include "common/models.hpp"
-#include "common/rate_matrix.hpp"
+// Wall time of the same Oregonator sweep loop under the three factorizations.
+#include "paper_figs/common/models.hpp"
+#include "paper_figs/common/ordered_sweeps.hpp"
+#include "paper_figs/common/rate_matrix.hpp"
 #include "plot/plot.hpp"
 #include <algorithm>
 #include <chrono>
@@ -20,105 +17,72 @@ namespace {
 
 constexpr idx sweeps = 1000;
 constexpr unsigned seed = 42;
-constexpr int repetitions = 3;
 
-struct measurement {
-    double wall = 0.0;
-    double factor_seconds = 0.0;   // matrix, fresh factors, suffix refactors
-    double solve_seconds = 0.0;    // the occupations of the current state
-    idx reused = 0, fresh = 0;
-};
-
-measurement run(const reaction_problem &model, solve_regime regime, idx capacity) {
-    sweep_options options;
-    options.capacity = capacity;
-    options.maximum_sweeps = sweeps;
-    options.regime = regime;
-    run_diagnostics diagnostics;
-
-    const auto start = std::chrono::steady_clock::now();
-    auto sys = ensemble(reaction_rate_matrix(model.system, model.rates), model.initial, 1, seed,
-                        oregonator_level);
-    const auto walker = ordered_paths(sys, options, 0.0, std::numeric_limits<real>::infinity(),
-                                      seed, &diagnostics);
-    measurement result;
-    result.wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    if (walker.front().times.size() != sweeps + 1)
+template <typename ComputeZ>
+double run(const reaction_problem &model, idx capacity, ComputeZ compute_Z) {
+    sweep_settings settings{.capacity = capacity, .sweep_limit = sweeps};
+    auto rates = reaction_rate_matrix(model);
+    auto start = std::chrono::steady_clock::now();
+    auto trajectories = run_ordered_sweeps(
+        rates, model.initial, 1, std::numeric_limits<real>::infinity(), settings, compute_Z, seed);
+    if (trajectories.front().states.size() < sweeps + 1) {
         throw std::runtime_error("the walker did not complete every sweep");
-    for (const auto &sweep : diagnostics.sweeps) {
-        result.reused += sweep.reuse_accepted ? 1 : 0;
-        result.fresh += sweep.fresh_factorization ? 1 : 0;
-        result.factor_seconds += sweep.restriction_and_factor_seconds + sweep.factor_update_seconds;
-        result.solve_seconds += sweep.occupation_seconds;
     }
-    return result;
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
-measurement median_run(const reaction_problem &model, solve_regime regime, idx capacity) {
-    array<measurement> results;
-    for (int repetition = 0; repetition < repetitions; ++repetition)
-        num::append(results, run(model, regime, capacity));
-    std::sort(results.begin(), results.end(),
-              [](const measurement &a, const measurement &b) { return a.wall < b.wall; });
-    return results[results.size() / 2];
+template <typename ComputeZ>
+double median(const reaction_problem &model, idx capacity, ComputeZ compute_Z) {
+    std::array<double, 3> wall;
+    for (double &value : wall) {
+        value = run(model, capacity, compute_Z);
+    }
+    std::sort(wall.begin(), wall.end());
+    return wall[1];
 }
 
 } // namespace
 
 int main(int argc, char **argv) {
-    const reaction_problem model = oregonator();
-    const array<idx> capacities{60, 120, 240, 360, 480, 600};
-    const std::array<solve_regime, 3> regimes{solve_regime::dense, solve_regime::block,
-                                              solve_regime::sparse};
-    const char *names[] = {"dense", "block", "sparse"};
-    const char *colors[] = {"#1f77b4", "#d62728", "#2ca02c"};
-
-    std::ofstream csv(argc > 1 ? argv[1] : "regime_scaling.csv");
-    csv << "regime,capacity,wall,factor_seconds,solve_seconds,reused,fresh\n";
-    std::cout << "regime  capacity  wall (s)  factor (s)  solves (s)  reused/1000\n";
+    reaction_problem model = oregonator();
+    array<idx> capacities{60, 120, 240, 360, 480, 600};
     std::array<array<real>, 3> wall;
-    for (idx r = 0; r < 3; ++r)
-        for (idx capacity : capacities) {
-            const measurement m = median_run(model, regimes[r], capacity);
-            num::append(wall[r], m.wall);
-            csv << names[r] << ',' << capacity << ',' << std::setprecision(10) << m.wall << ','
-                << m.factor_seconds << ',' << m.solve_seconds << ',' << m.reused << ',' << m.fresh
+    std::ofstream csv(argc > 1 ? argv[1] : "regime_scaling.csv");
+    csv << "regime,capacity,wall\n";
+
+    for (idx capacity : capacities) {
+        auto dense = [](const auto &D) { return num::lu(D.matrix(), num::no_pivot); };
+        auto block = [](const auto &D) {
+            array<idx> levels;
+            for (const state &x : D.states()) {
+                levels.push_back(oregonator_level(x));
+            }
+            return num::lu(D.matrix(), num::blocks(levels));
+        };
+        auto sparse = [](const auto &D) { return num::lu(D.matrix(), num::sparse); };
+        wall[0].push_back(median(model, capacity, dense));
+        wall[1].push_back(median(model, capacity, block));
+        wall[2].push_back(median(model, capacity, sparse));
+        const char *name[] = {"dense", "block", "sparse"};
+        for (idx r = 0; r < 3; ++r) {
+            csv << name[r] << ',' << capacity << ',' << std::setprecision(10) << wall[r].back()
                 << '\n';
-            std::cout << std::setw(6) << names[r] << std::setw(10) << capacity << std::fixed
-                      << std::setprecision(4) << std::setw(10) << m.wall << std::setw(12)
-                      << m.factor_seconds << std::setw(12) << m.solve_seconds << std::setw(13)
-                      << m.reused << '\n';
         }
-
-    array<real> axis;
-    for (idx capacity : capacities)
-        num::append(axis, static_cast<real>(capacity));
-
-    num::plt::subplot(1, 2);
-    for (idx r = 0; r < 3; ++r)
-        num::plt::plot(axis, wall[r], names[r],
-                       std::string("linespoints pt 7 lw 2 lc rgb '") + colors[r] + "'");
-    num::plt::title("Wall time for 1,000 sweeps");
-    num::plt::xlabel("maximum states");
-    num::plt::ylabel("seconds");
-    num::plt::loglog();
-    num::plt::legend("top left");
-    num::plt::next();
-
-    // Efficiency against the dense regime, which is the one with no
-    // structure to exploit.
-    for (idx r = 1; r < 3; ++r) {
-        array<real> speedup;
-        for (idx k = 0; k < axis.size(); ++k)
-            num::append(speedup, wall[0][k] / wall[r][k]);
-        num::plt::plot(axis, speedup, names[r],
-                       std::string("linespoints pt 7 lw 2 lc rgb '") + colors[r] + "'");
     }
-    num::plt::plot(axis, array<real>(axis.size(), 1.0), "dense", "lines dt 2 lw 1.5 lc rgb '#1f77b4'");
-    num::plt::title("Speedup over the dense regime");
-    num::plt::xlabel("maximum states");
-    num::plt::ylabel("dense time / regime time");
-    num::plt::semilogx();
+
+    array<real> n;
+    for (idx capacity : capacities) {
+        n.push_back(static_cast<real>(capacity));
+    }
+    const char *name[] = {"dense", "block", "sparse"};
+    const char *color[] = {"#1f77b4", "#d62728", "#2ca02c"};
+    for (idx r = 0; r < 3; ++r) {
+        num::plt::plot(n, wall[r], name[r],
+                       std::string("linespoints pt 7 lw 2 lc rgb '") + color[r] + "'");
+    }
+    num::plt::xlabel("states in D");
+    num::plt::ylabel("wall time (seconds)");
+    num::plt::loglog();
     num::plt::legend("top left");
     num::plt::savefig("regime_scaling.png");
 }

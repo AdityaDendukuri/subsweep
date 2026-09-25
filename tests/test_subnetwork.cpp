@@ -1,167 +1,82 @@
 /// @file tests/test_subnetwork.cpp
-/// @brief Immutable restrictions, arbitrary selectors, and the three regimes.
+/// @brief Construction and indexing of a finite subnetwork.
 
 #include "check.hpp"
 #include "models.hpp"
-#include "stats/selection.hpp"
-#include <limits>
 
 using namespace subsweep;
 using namespace fixtures;
 
-namespace {
+struct direct_matrix_rates {
+    mutable idx exterior_enumerations = 0;
+    mutable idx diagonal_evaluations = 0;
+    mutable idx internal_evaluations = 0;
 
-template <typename Rates>
-auto on_states(const Rates &rates, array<counts> states,
-               matrix_structure<counts> structure = {}) {
-    return restrict_to(rates, std::move(states), std::move(structure));
-}
+    template <typename Visit>
+    void operator()(const counts &x, Visit &&visit) const {
+        ++exterior_enumerations;
+        visit(counts{x[0] + 1}, 2.0);
+        visit(counts{x[0] + 100}, 1.0);
+    }
 
-table<std::string, real> entries_of(const restriction<counts> &local) {
-    const num::spmat &R = local.matrix();
-    table<std::string, real> result;
-    for (idx row = 0; row < local.size(); ++row) {
-        for (idx entry = R.row_ptr()[row]; entry < R.row_ptr()[row + 1]; ++entry) {
-            const idx column = R.col_idx()[entry];
-            const std::string key = std::to_string(local.state(row)[0]) + "->" +
-                                    std::to_string(local.state(column)[0]);
-            result[key] += R.values()[entry];
+    real total_rate(const counts &) const {
+        ++diagonal_evaluations;
+        return 3.0;
+    }
+
+    template <typename Visit>
+    void internal_rates(const counts &x, view<const counts> states, Visit &&visit) const {
+        ++internal_evaluations;
+        counts destination{x[0] + 1};
+        if (std::find(states.begin(), states.end(), destination) != states.end()) {
+            visit(std::move(destination), 2.0);
         }
     }
-    return result;
-}
+};
 
-real worst_difference(const num::mat &a, const num::mat &b) {
-    real worst = 0.0;
-    for (idx row = 0; row < a.rows(); ++row) {
-        for (idx column = 0; column < a.cols(); ++column) {
-            const real scale = std::max({1.0, std::abs(a(row, column)), std::abs(b(row, column))});
-            worst = std::max(worst, std::abs(a(row, column) - b(row, column)) / scale);
-        }
-    }
-    return worst;
-}
-
-} // namespace
-
-void test_restriction_is_independent_of_selection_order() {
-    const auto rates = birth_death(1.5, 0.5);
-    const auto forward = entries_of(on_states(rates, {counts{0}, counts{1}, counts{2}}));
-    const auto reverse = entries_of(on_states(rates, {counts{2}, counts{1}, counts{0}}));
-    check::that(forward.size() == reverse.size(), "order: same number of entries");
-    for (const auto &[entry, value] : forward) {
-        check::close(reverse.at(entry), value, "order: entry " + entry);
-    }
-    check::done("restriction is independent of selection order");
-}
-
-void test_restriction_records_the_exterior_boundary() {
-    const auto local = on_states(pure_birth(3.0), {counts{0}, counts{1}});
-    check::that(local.boundary(0).empty(), "boundary: the first row stays inside");
-    check::that(local.boundary(1).size() == 1, "boundary: the last row has one exit");
-    check::that(local.boundary(1).front().destination == counts{2},
-                "boundary: the exit reaches state 2");
-    check::close(local.boundary(1).front().rate, 3.0, "boundary: the exit rate is retained");
-    check::done("restriction records the exterior boundary");
-}
-
-void test_duplicate_selected_states_are_combined() {
-    const auto local = on_states(pure_birth(1.0), {counts{0}, counts{1}, counts{0}});
-    check::that(local.size() == 2, "duplicates: one row per distinct state");
-    check::that(*local.find(counts{0}) == 0, "duplicates: first occurrence determines order");
-    check::done("duplicate selected states are combined");
-}
-
-void test_three_regimes_compute_the_same_law() {
-    const auto rates = birth_death(1.4, 0.7);
-    array<counts> states;
-    for (int x = 0; x < 10; ++x) {
-        states.push_back(counts{x});
-    }
-    matrix_structure<counts> structure{
-        .level = [](const counts &x) { return static_cast<idx>(x[0]); }};
-    const auto local = on_states(rates, states, structure);
-    const idx start = *local.find(counts{4});
-    const array<idx> current{start}, one{1};
-
-    dense_solver dense;
-    block_tridiagonal_solver block;
-    sparse_solver sparse;
-    const auto reference = solve_first_exit(local, current, one, dense);
-    const auto by_block = solve_first_exit(local, current, one, block);
-    const auto by_sparse = solve_first_exit(local, current, one, sparse);
-    check::close(worst_difference(by_block.occupation, reference.occupation), 0.0,
-                 "regimes: block equals dense", 1e-10);
-    check::close(worst_difference(by_sparse.occupation, reference.occupation), 0.0,
-                 "regimes: sparse equals dense", 1e-10);
-    check::done("three regimes compute the same law");
-}
-
-void test_block_solver_owns_the_permutation() {
-    const auto rates = birth_death(1.2, 0.8);
-    matrix_structure<counts> structure{
-        .level = [](const counts &x) { return static_cast<idx>(x[0]); }};
-    const auto local = on_states(
-        rates, {counts{3}, counts{0}, counts{5}, counts{2}, counts{1}, counts{4}}, structure);
-    const idx start = *local.find(counts{2});
-    const array<idx> current{start}, one{1};
-    dense_solver dense;
-    block_tridiagonal_solver block;
-    const auto expected = solve_first_exit(local, current, one, dense);
-    const auto permuted = solve_first_exit(local, current, one, block);
-    check::close(worst_difference(permuted.occupation, expected.occupation), 0.0,
-                 "permutation: answers return in natural state order", 1e-10);
-    check::done("block workspace owns the permutation");
-}
-
-void test_reversible_annotation_changes_only_the_factorization() {
-    const real up = 1.3, down = 0.8;
-    const auto rates = birth_death(up, down);
-    array<counts> states;
-    for (int x = 0; x < 9; ++x) {
-        states.push_back(counts{x});
-    }
-    const auto plain = on_states(rates, states);
-    const auto reversible = on_states(
-        rates, states,
-        matrix_structure<counts>{.reversible_weight = [=](const counts &x) {
-                                return birth_death_measure(x, up, down);
-                            }});
-    const array<idx> current{3}, one{1};
-    dense_solver first, second;
-    const auto without = solve_first_exit(plain, current, one, first);
-    const auto with = solve_first_exit(reversible, current, one, second);
-    check::close(worst_difference(with.occupation, without.occupation), 0.0,
-                 "reversible: the first-exit law is unchanged", 1e-10);
-    check::done("reversible annotation changes only the factorization");
-}
-
-void test_scores_can_be_filtered_by_the_caller() {
-    const auto rates = random_walk(0.0);
-    const auto subnetwork = on_states(
-        rates, {counts{0}, counts{-1}, counts{1}, counts{-2}, counts{2}});
-    num::vec rho(subnetwork.size(), 0.0);
-    const idx current = *subnetwork.find(counts{0});
-    rho[current] = 1.0;
-    dense_solver solver;
-    const first_exit_law exit = solve_first_exit(subnetwork, std::move(rho), solver);
-    num::vec scores = expected_visit_scores(subnetwork.total_rates(), exit);
-    scores[current] = std::numeric_limits<real>::infinity();
-    const array<idx> removed = num::smallest_indices(view<const real>(scores), 2);
-    check::that(removed.size() == 2, "filtering: caller selected two rows");
-    check::that(std::find(removed.begin(), removed.end(), current) == removed.end(),
-                "filtering: caller protected the current row");
-    check::done("scores can be filtered by the caller");
-}
+static_assert(rate_matrix_source<direct_matrix_rates, counts>);
 
 int main() {
-    std::printf("subnetwork\n");
-    test_restriction_is_independent_of_selection_order();
-    test_restriction_records_the_exterior_boundary();
-    test_duplicate_selected_states_are_combined();
-    test_three_regimes_compute_the_same_law();
-    test_block_solver_owns_the_permutation();
-    test_reversible_annotation_changes_only_the_factorization();
-    test_scores_can_be_filtered_by_the_caller();
+    auto D = make_subnetwork(pure_birth(2.0), array<counts>{{0}, {1}, {2}, {2}});
+
+    check::that(D.size() == 3, "subnetwork: duplicate states are removed");
+    check::that(D.find(counts{0}) == 0, "subnetwork: first state is indexed");
+    check::that(D.find(counts{2}) == 2, "subnetwork: last state is indexed");
+    check::that(!D.find(counts{3}), "subnetwork: boundary state is absent");
+
+    num::vec diagonal = total_rates(D.matrix());
+    num::vec w = exit_rates(D.matrix());
+    for (real value : diagonal) {
+        check::close(value, 2.0, "subnetwork: diagonal stores the total rate");
+    }
+    check::close(w[0], 0.0, "subnetwork: first row has no boundary rate");
+    check::close(w[1], 0.0, "subnetwork: middle row has no boundary rate");
+    check::close(w[2], 2.0, "subnetwork: final row has the boundary rate");
+
+    num::mat R(2, 2, 0.0);
+    R(0, 0) = 2.0;
+    R(0, 1) = -1.0;
+    R(1, 1) = 3.0;
+    subnetwork dense_D(array<counts>{{0}, {1}}, std::move(R));
+    auto dense_Z = num::lu(dense_D.matrix(), num::no_pivot);
+    num::vec dense_w = exit_rates(dense_D.matrix());
+    check::close(dense_w[0], 1.0, "dense subnetwork: first exit rate");
+    check::close(dense_w[1], 3.0, "dense subnetwork: second exit rate");
+    check::close(num::solve(dense_Z, num::vec{1.0, 1.0})[0], 2.0 / 3.0,
+                 "dense subnetwork: direct solve");
+
+    direct_matrix_rates direct_rates;
+    auto direct_D = make_subnetwork(direct_rates, array<counts>{{0}, {1}});
+    check::that(direct_rates.exterior_enumerations == 0,
+                "subnetwork: direct matrix assembly does not enumerate the exterior");
+    check::that(direct_rates.diagonal_evaluations == 2,
+                "subnetwork: total rates supply the diagonal");
+    check::that(direct_rates.internal_evaluations == 2,
+                "subnetwork: only internal connections are requested");
+    check::close(total_rates(direct_D.matrix())[0], 3.0,
+                 "subnetwork: direct diagonal stores the total rate");
+    check::close(exit_rates(direct_D.matrix())[0], 1.0,
+                 "subnetwork: direct row retains the exterior rate");
+
     return check::report("subnetwork");
 }

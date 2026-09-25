@@ -2,10 +2,11 @@
 #pragma once
 
 #include "subsweep/chain.hpp"
-#include "subsweep/first_exit.hpp"
-#include "subsweep/options.hpp"
+#include "subsweep/enumeration.hpp"
+#include "subsweep/exit.hpp"
+#include "subsweep/factor_sampling.hpp"
+#include "subsweep/laplace.hpp"
 #include "subsweep/ordered.hpp"
-#include "subsweep/restriction.hpp"
-#include "subsweep/selection.hpp"
-#include "subsweep/shedding.hpp"
+#include "subsweep/scores.hpp"
+#include "subsweep/subnetwork.hpp"
 #include "subsweep/unordered.hpp"

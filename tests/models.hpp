@@ -57,7 +57,7 @@ inline auto random_walk(real drift) {
 /// @brief Two species binding: S + E -> C -> S + E, and C -> P + E.
 ///
 /// Small enough to reconstruct exactly and non-reversible, so it exercises the
-/// paths the birth-death models do not.
+/// behavior the birth-death models do not.
 inline auto michaelis_menten(real bind, real unbind, real catalyse) {
     return reaction_rates({{-1, -1, 1, 0}, {1, 1, -1, 0}, {0, 1, -1, 1}},
                           [bind, unbind, catalyse](const counts &x, idx r) -> real {

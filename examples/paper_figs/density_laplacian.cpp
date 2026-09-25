@@ -1,6 +1,6 @@
-// Unordered subsweep density on the Laplacian chain: the reconstructed
-// committor expectations from each basin against SSA and ordered walkers.
-#include "common/laplacian.hpp"
+// Unordered subsweep density on the Laplacian chain, compared with SSA and
+// ordered walkers through their committor expectations.
+#include "paper_figs/common/laplacian.hpp"
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -9,7 +9,7 @@ using namespace subsweep;
 using namespace subsweep::examples;
 
 int main(int argc, char **argv) {
-    const laplacian_problem p = load_laplacian("laplacians/cs-medium.json");
+    const laplacian_problem problem = load_laplacian("laplacians/cs-medium.json");
     const int subnetworks = argc > 1 ? std::stoi(argv[1]) : 64;
     const idx capacity = argc > 2 ? std::stoul(argv[2]) : 4000;
     const idx ordered_samples = argc > 3 ? std::stoul(argv[3]) : 1000;
@@ -21,12 +21,13 @@ int main(int argc, char **argv) {
     std::array<curve_summary, committor_count> ordered, ssa;
 #pragma omp parallel for schedule(dynamic)
     for (idx basin = 0; basin < committor_count; ++basin) {
-        unordered[basin] = unordered_committor_means(p, p.starts[basin], times, subnetworks,
-                                                     capacity, 100 + static_cast<unsigned>(basin));
-        ssa[basin] = ssa_committor_means(p, p.starts[basin], times, reference_samples,
+        unordered[basin] =
+            unordered_committor_means(problem, problem.starts[basin], times, subnetworks, capacity,
+                                      100 + static_cast<unsigned>(basin));
+        ssa[basin] = ssa_committor_means(problem, problem.starts[basin], times, reference_samples,
                                          10000 + static_cast<unsigned>(basin));
         ordered[basin] =
-            ordered_committor_means(p, p.starts[basin], times, ordered_samples,
+            ordered_committor_means(problem, problem.starts[basin], times, ordered_samples,
                                     20000 + static_cast<unsigned>(basin), ordered_capacity);
     }
 
@@ -37,8 +38,10 @@ int main(int argc, char **argv) {
         plot_curves(times, unordered[basin], "lines lw 2", true);
         plot_curves(times, ordered[basin].mean, "points pt 13 ps 1.35", false);
         finish_panel(basin);
-        ordered_worst = std::max(ordered_worst, maximum_discrepancy(ordered[basin].mean, ssa[basin].mean));
-        unordered_worst = std::max(unordered_worst, maximum_discrepancy(unordered[basin], ssa[basin].mean));
+        ordered_worst =
+            std::max(ordered_worst, maximum_discrepancy(ordered[basin].mean, ssa[basin].mean));
+        unordered_worst =
+            std::max(unordered_worst, maximum_discrepancy(unordered[basin], ssa[basin].mean));
     }
     num::plt::savefig("committor_comparison.png");
 

@@ -1,94 +1,110 @@
 # subsweep
 
-Subnetwork sweeping advances a continuous-time Markov chain through finite state sets. Build the truncated rate matrix on each chosen set, then solve its first-exit problem.
+`subsweep` implements ordered and unordered subnetwork sweeping for locally finite
+continuous-time Markov chains. The user supplies the chain, the finite subnetworks, and the
+linear algebra used on each subnetwork.
 
-## Direct sweep loop
+## Chain
 
-The primary interface takes the states in `I` and the truncated rate matrix `R_I,I`. Build that matrix by any method suited to the model. The diagonal supplies the total rates and the row sums supply the exit rates.
-
-```cpp
-#include <subsweep.hpp>
-
-using namespace subsweep;
-using state = counts;
-
-dense_solver solver; // or block_tridiagonal_solver, sparse_solver
-num::rng random(42);
-
-state current{10};
-real time = 0.0;
-
-while (time < final_time) {
-    array<state> states = choose_states(current);
-    num::spmat R = build_truncated_rate_matrix(states);
-    restriction<state> subnetwork(std::move(states), std::move(R));
-
-    const array<idx> initial_rows{*subnetwork.find(current)};
-    const array<idx> walker_counts{1};
-    auto law = solve_first_exit(
-        subnetwork, initial_rows, walker_counts, solver,
-        /* cut-time quantities = */ true);
-
-    const auto sample_outside = [&](const state &last_inside, num::rng &rng) {
-        return sample_exterior_transition(last_inside, subnetwork.states(), rng);
-    };
-    auto step = sample_exit_with_expected_duration(
-        subnetwork, law, current, sample_outside, random);
-    time += step.expected_duration;
-    current = step.first_outside;
-}
-```
-
-Only the exterior destination selected by a labeled sweep must be generated. The full exterior boundary need not be enumerated.
-
-## Transition-list convenience adapter
-
-For locally finite chains, write `rates(x, add_transition)` to enumerate transitions out of one state. `restrict_to` then builds the matrix and stores its exterior transitions.
+A chain must provide the transitions out of one state.
 
 ```cpp
-const auto rates = [](const state &x, auto add_transition) {
+auto rates = [](const state &x, auto add_transition) {
     add_transition(state{x[0] + 1}, 2.0);
     if (x[0] > 0) {
         add_transition(state{x[0] - 1}, 0.5 * x[0]);
     }
 };
-
-array<state> states = enumerate_states(rates, array<state>{current}, 3);
-auto subnetwork = restrict_to(rates, std::move(states));
 ```
 
-Use `reaction_rates` for reaction changes and propensities. This adapter is optional; it is not required by the solvers.
-
-## Sweeping a distribution
+If generating every exterior destination is expensive, the chain may also provide the total
+rate and the rates between states already in `D`.
 
 ```cpp
-array<state> states = choose_states(entrance_states, capacity);
-num::spmat R = build_truncated_rate_matrix(states);
-restriction<state> subnetwork(std::move(states), std::move(R));
-
-num::vec rho(subnetwork.size(), 0.0);
-for (const auto &[state, mass] : entrances) {
-    rho[*subnetwork.find(state)] += mass;
-}
-
-sparse_solver solver;
-auto law = solve_first_exit(subnetwork, std::move(rho), solver);
-const auto exterior_rates = [&](const state &from, auto add_transition) {
-    add_exterior_transitions(from, subnetwork.states(), add_transition);
+struct rates {
+    void operator()(const state &x, auto add_transition) const;
+    real total_rate(const state &x) const;
+    void internal_rates(const state &x, view<const state> D, auto add_transition) const;
 };
-auto boundary_distribution =
-    sweep_distribution(subnetwork, law, exterior_rates);
+
+static_assert(rate_matrix_source<rates, state>);
 ```
 
-An unlabeled sweep needs the whole boundary distribution, so its callback must apply the exterior part of the generator. Choose states independently of the entrance weights. Use the weights only to form `rho` and any shedding scores.
+`operator()` is still used when an exit destination is needed. `total_rate` and
+`internal_rates` let `make_subnetwork` assemble the truncated rate matrix without enumerating
+the exterior.
+
+## Subnetwork and linear algebra
+
+Both sweep methods receive two user callbacks. `choose_D` constructs the next finite subnetwork
+from its entrance states, and `compute_Z` represents `Z = R^{-1}` by factoring its truncated
+rate matrix.
+
+```cpp
+auto choose_D = [&](const array<weighted_state<state>> &entrances) {
+    array<state> seeds;
+    for (const auto &entrance : entrances) {
+        seeds.push_back(entrance.state);
+    }
+    return make_subnetwork(rates, enumerate_states(rates, seeds, 2));
+};
+```
+
+Choose the factorization that matches the subnetwork. This example selects the sparse regime.
+
+```cpp
+auto compute_Z = [](const auto &D) {
+    return num::lu(D.matrix(), num::sparse);
+};
+```
+
+The other regimes use `num::no_pivot` for an unstructured dense matrix or
+`num::blocks(levels)` for a block-tridiagonal matrix, where the user supplies one level for each
+state in `D`.
+
+`enumerate_states` is optional. A model with its own exploration procedure can return
+`subnetwork(states, R)` directly from `choose_D`.
+
+## Ordered sweeping
+
+Ordered sweeping retains each trajectory separately.
+
+```cpp
+auto trajectories = ordered_subsweep(rates, initial, walkers, final_time,
+                                     choose_D, compute_Z);
+```
+
+## Unordered sweeping
+
+Unordered sweeping propagates an entrance distribution. The user supplies one additional
+callback that sparsifies the exit distribution for the next sweep.
+
+```cpp
+table<state, real> sparsify(const table<state, real> &exit_distribution,
+                            num::rng &random);
+
+auto sequence = unordered_subsweep(rates, initial, sweeps,
+                                   choose_D, compute_Z, sparsify);
+```
+
+Density reconstruction also accepts a user-selected inverse-Laplace contour. The library passes
+the contour an `accumulate_node` callback, which the contour calls with each complex shift and
+quadrature weight.
+
+```cpp
+auto contour = [](real time, auto accumulate_node) {
+    num::inverse_laplace_accumulate(time, 14, std::move(accumulate_node));
+};
+
+auto density = reconstruct_density(sequence, time, contour);
+```
 
 ## Examples
 
-- `examples/oregonator_trajectory.cpp` writes an ordered sweep loop explicitly.
-- `examples/custom_system.cpp` uses the block-tridiagonal regime on a lattice.
-- `examples/toggle_switch.cpp` compares labeled trajectories with SSA trajectories.
-- `examples/michaelis_menten.cpp` reconstructs an unlabeled transient distribution.
-- `examples/density_laplacian.cpp` compares labeled and unlabeled committor estimates.
+- `examples/oregonator_trajectory.cpp` writes one ordered trajectory loop explicitly.
+- `examples/oregonator_ordered.cpp` runs several ordered trajectories through shared sweeps.
+- `examples/oregonator_unordered.cpp` propagates an unordered particle representation.
+- `examples/paper_figs/` contains manuscript-specific experiments and plotting code.
 
 ## Build
 
@@ -98,4 +114,4 @@ cmake --build build
 ctest --test-dir build
 ```
 
-The library is header-only and uses the adjacent numerics repository (`../numerics`). Some examples also use the adjacent markovkit repository (`../markovkit`).
+Add `-DSUBSWEEP_BUILD_PAPER_FIGS=ON` to build the manuscript programs.

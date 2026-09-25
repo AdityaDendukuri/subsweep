@@ -26,24 +26,19 @@ FetchContent_MakeAvailable(numerics)
 target_link_libraries(subsweep INTERFACE numerics::numerics)
 
 include(CTest)
-option(SUBSWEEP_BUILD_BENCHMARKS "Build the benchmarks (uses Markovkit)" ON)
-option(SUBSWEEP_BUILD_EXAMPLES "Build the examples (use Markovkit and OpenMP)" OFF)
+option(SUBSWEEP_BUILD_BENCHMARKS "Build the benchmarks" OFF)
+option(SUBSWEEP_BUILD_EXAMPLES "Build the small user examples" OFF)
+option(SUBSWEEP_BUILD_PAPER_FIGS "Build the manuscript figure programs" OFF)
 
 if(BUILD_TESTING)
   add_subdirectory(tests)
-endif()
-
-# Markovkit supplies the reaction systems the benchmarks and examples restrict.
-if(SUBSWEEP_BUILD_BENCHMARKS OR SUBSWEEP_BUILD_EXAMPLES)
-  FetchContent_Declare(markovkit SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../markovkit")
-  FetchContent_MakeAvailable(markovkit)
 endif()
 
 if(SUBSWEEP_BUILD_BENCHMARKS)
   add_subdirectory(benchmarks)
 endif()
 
-if(SUBSWEEP_BUILD_EXAMPLES)
+if(SUBSWEEP_BUILD_EXAMPLES OR SUBSWEEP_BUILD_PAPER_FIGS)
   find_package(OpenMP)
   add_subdirectory(examples)
 endif()
