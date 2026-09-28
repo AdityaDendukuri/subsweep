@@ -13,40 +13,11 @@ int main() {
     const auto rates = oregonator();
     state initial = oregonator_initial_state();
 
-    auto choose_D = [&](const array<std::pair<state, real>> &entrances, const auto *,
-                        const auto *) {
-        array<state> seeds;
-        for (const auto &[x, weight] : entrances) {
-            seeds.push_back(x);
-        }
-        return enumerate_states(rates, seeds, 2);
-    };
-
-    auto compute_Z = [](const auto &D, auto) { return num::lu(D.matrix(), num::sparse); };
-
-    // multinomial resampling represents the next entrance distribution with
-    // `particles` unordered trajectories
-    auto sparsify = [](const unordered_map<state, real> &q, num::rng &random) {
-        array<state> states;
-        array<real> weights;
-        real total = 0.0;
-        for (const auto &[x, mass] : q) {
-            states.push_back(x);
-            weights.push_back(mass);
-            total += mass;
-        }
-
-        unordered_map<state, real> rho;
-        num::categorical_sampler sample(weights);
-        for (idx particle = 0; particle < particles; ++particle) {
-
-            rho[states[sample(random)]] += total / static_cast<real>(particles);
-        }
-        return rho;
-    };
-
-    sweep_sequence<state> sequence =
-        unordered_subsweep(rates, initial, sweeps, choose_D, compute_Z, sparsify, 0.0, 42);
+    // `particles` samples of each boundary distribution enter the next D, which
+    // holds at most 200 states and grows by two reaction layers
+    sweep_settings settings{
+        .capacity = 200, .depth = 2, .regime = regime::sparse, .samples = particles};
+    sweep_sequence<state> sequence = unordered_subsweep(rates, initial, sweeps, settings);
 
     distribution<state> density = reconstruct_density(sequence, num::talbot_contour(1e-6, 14));
 

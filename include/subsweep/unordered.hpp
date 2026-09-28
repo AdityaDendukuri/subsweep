@@ -3,6 +3,7 @@
 
 #include "subsweep/exit.hpp"
 #include "subsweep/laplace.hpp"
+#include "subsweep/selection.hpp"
 #include "subsweep/sweep.hpp"
 #include <algorithm>
 #include <optional>
@@ -25,14 +26,15 @@ struct sweep_sequence {
     [[nodiscard]] idx sweeps() const { return stages.size(); }
 };
 
-// `choose_D` picks each D, `compute_Z` represents Z = R^{-1} for it, and
-// `sparsify` selects the next entrance measure
-template <typename State, listed_oracle<State> Rates, subnetwork_choice<State> ChooseD,
-          inverse_representation<State> ComputeZ, sparsification<State> Sparsify>
+namespace detail {
+
+// Algorithm 2, with `choose_D` picking each D, `compute_Z` representing
+// Z = R^{-1} for it, and `sparsify` selecting the next entrance measure
+template <typename State, listed_oracle<State> Rates, typename ChooseD, typename ComputeZ,
+          typename Sparsify>
 [[nodiscard]] sweep_sequence<State>
-unordered_subsweep(const Rates &rates, const State &initial, idx sweeps, ChooseD choose_D,
-                   ComputeZ compute_Z, Sparsify sparsify, real negligible_mass = 0.0,
-                   unsigned seed = 42) {
+unordered_sweeps(const Rates &rates, const State &initial, idx sweeps, ChooseD choose_D,
+                 ComputeZ compute_Z, Sparsify sparsify, real negligible_mass, unsigned seed) {
     if (sweeps == 0) {
         throw std::invalid_argument("unordered subsweep needs a positive sweep count");
     }
@@ -117,6 +119,24 @@ unordered_subsweep(const Rates &rates, const State &initial, idx sweeps, ChooseD
         rho = sparsify(q, random);
     }
     return sequence;
+}
+
+} // namespace detail
+
+// Algorithm 2: `sweeps` subnetworks from `initial`, each entered by the
+// resampled boundary distribution of the last. Pass the result to
+// `reconstruct_density`
+template <typename State, listed_oracle<State> Rates>
+[[nodiscard]] sweep_sequence<State> unordered_subsweep(const Rates &rates, const State &initial,
+                                                       idx sweeps,
+                                                       const sweep_settings &settings = {}) {
+    return detail::with_regime<State, Rates>(settings.regime, [&](auto compute_Z) {
+        return detail::unordered_sweeps(rates, initial, sweeps,
+                                        detail::capacity_selection<State>(rates, settings),
+                                        compute_Z,
+                                        detail::multinomial_resampling{settings.sample_count()},
+                                        settings.negligible_mass, settings.seed);
+    });
 }
 
 // the density at the time of the inversion contour `nodes`, such as

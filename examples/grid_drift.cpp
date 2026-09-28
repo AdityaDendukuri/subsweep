@@ -2,7 +2,6 @@
 // a double-well potential, run by ordered subsweep and checked against SSA
 #include "stochastic/categorical.hpp"
 #include <cmath>
-#include <cstdlib>
 #include <iostream>
 #include <random>
 #include <subsweep.hpp>
@@ -67,8 +66,17 @@ class grid_drift {
         return outside[num::sample_categorical(view<const real>(weight), random)];
     }
 
-    // every move changes i + j by one, so R is block tridiagonal in i + j
+    // optional: every move changes i + j by one, so R is block tridiagonal in i + j
     [[nodiscard]] idx level(const state &x) const { return static_cast<idx>(x[0] + x[1]); }
+
+    // optional: every move out of x, which lets the sweeps grow D around the walkers
+    [[nodiscard]] array<std::pair<state, real>> transitions(const state &x) const {
+        array<std::pair<state, real>> result;
+        for (const state &y : neighbors(x)) {
+            result.push_back({y, rate(x, y)});
+        }
+        return result;
+    }
 
   private:
     [[nodiscard]] real potential(const state &x) const {
@@ -98,23 +106,7 @@ class grid_drift {
     real barrier_;
 };
 
-static_assert(leveled_oracle<grid_drift, state>);
-
-// the cells of the n-by-n box within `radius` moves of some cell in `centers`
-array<state> cells_near(const array<state> &centers, int radius, int n) {
-    array<state> result;
-    for (int i = 0; i < n; ++i) {
-        for (int j = 0; j < n; ++j) {
-            for (const state &c : centers) {
-                if (std::abs(i - c[0]) + std::abs(j - c[1]) <= radius) {
-                    result.push_back(state{i, j});
-                    break;
-                }
-            }
-        }
-    }
-    return result;
-}
+static_assert(leveled_oracle<grid_drift, state> && listed_oracle<grid_drift, state>);
 
 // the fraction of trajectories in the right well, i >= n/2
 real right_well(const array<state> &states, int n) {
@@ -132,22 +124,11 @@ int main() {
     const grid_drift rates(n, 4.0);
     const state initial{n / 4, n / 2};
 
-    // D is the cells within 4 moves of the current cells
-    auto choose_D = [&](const array<std::pair<state, real>> &entrances, const auto *,
-                        const auto *) {
-        array<state> centers;
-        for (const auto &[x, weight] : entrances) {
-            centers.push_back(x);
-        }
-        return cells_near(centers, 4, n);
-    };
-    // the block regime, from the levels the chain supplies
-    auto compute_Z = [](const auto &D, auto previous) {
-        return num::lu(D.matrix(), num::blocks(D.levels()), previous, D.changed());
-    };
-
+    // D holds at most 400 cells and grows by four moves around the walkers. The
+    // chain has levels, so the block regime factors R
+    sweep_settings settings{.capacity = 400, .depth = 4};
     array<trajectory<state>> trajectories =
-        ordered_subsweep(rates, initial, walkers, final_time, choose_D, compute_Z);
+        ordered_subsweep(rates, initial, walkers, final_time, settings);
     array<state> subsweep_final;
     idx exits = 0;
     for (const auto &trajectory : trajectories) {

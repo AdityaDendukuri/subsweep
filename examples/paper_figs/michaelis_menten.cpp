@@ -1,32 +1,12 @@
 // Michaelis--Menten density from unordered subsweep, compared with FSP
 #include "paper_figs/common/models.hpp"
-#include "paper_figs/common/unordered_sweeps.hpp"
 #include "plot/plot.hpp"
 #include <map>
 #include <numerics.hpp>
+#include <subsweep.hpp>
 
 using namespace subsweep;
 using namespace subsweep::examples;
-
-// the support and one layer of products around it
-template <typename Rates>
-array<state> expanded_support(const Rates &rates, const array<state> &support) {
-    unordered_set<state> seen;
-    array<state> states;
-    for (const state &x : support) {
-        if (seen.insert(x).second) {
-            num::append(states, x);
-        }
-    }
-    for (const state &x : support) {
-        for (const auto &[y, rate] : rates.transitions(x)) {
-            if (seen.insert(y).second) {
-                num::append(states, y);
-            }
-        }
-    }
-    return states;
-}
 
 distribution<state> reference_density(const reaction_network<> &rates, real final_time) {
     // S + C + P = 50 and E + C = 10. These two conservation laws make the
@@ -94,18 +74,11 @@ int main() {
     auto rates = michaelis_menten();
     constexpr real final_time = 10.0;
     constexpr int sweeps = 30;
-    sweep_settings settings{.capacity = 60};
-    auto choose_states = [&](const array<std::pair<state, real>> &entrances) {
-        array<state> support;
-        for (const auto &[x, weight] : entrances) {
-            support.push_back(x);
-        }
-        return expanded_support(rates, support);
-    };
-    auto compute_Z = [](const auto &D, auto) { return num::lu(D.matrix(), num::no_pivot); };
-    auto sequence =
-        run_unordered_sweeps(rates, michaelis_menten_initial, sweeps, choose_states, compute_Z,
-                             settings, 42);
+    // subnetworks of at most 60 states, one reaction layer of growth, and the
+    // dense regime for these small unstructured subnetworks
+    sweep_settings settings{
+        .capacity = 60, .depth = 1, .regime = regime::dense, .negligible_mass = 1e-6};
+    auto sequence = unordered_subsweep(rates, michaelis_menten_initial, sweeps, settings);
     distribution<state> density =
         reconstruct_density(sequence, num::talbot_contour(final_time, 24));
 

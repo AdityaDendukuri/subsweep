@@ -1,7 +1,6 @@
 // three toggle-switch experiments from the paper: trajectory comparison,
 // shared entrances, and physical time reached under a fixed event budget
 #include "paper_figs/common/models.hpp"
-#include "paper_figs/common/ordered_sweeps.hpp"
 #include "paper_figs/common/ssa.hpp"
 #include "paper_figs/common/summary.hpp"
 #include <iostream>
@@ -12,12 +11,10 @@ using namespace subsweep::examples;
 // the block regime, from the U count the toggle-switch network carries as its level
 array<trajectory<state>> run_ordered_ensemble(const reaction_network<level_function> &rates,
                                               const state &initial, idx walkers,
-                                              const sweep_settings &settings, real final_time,
+                                              sweep_settings settings, real final_time,
                                               unsigned seed) {
-    auto compute_Z = [](const auto &D, auto previous) {
-        return num::lu(D.matrix(), num::blocks(D.levels()), previous, D.changed());
-    };
-    return run_ordered_sweeps(rates, initial, walkers, final_time, settings, compute_Z, seed);
+    settings.seed = seed;
+    return ordered_subsweep(rates, initial, walkers, final_time, settings);
 }
 
 // the mean number of distinct current states per sweep

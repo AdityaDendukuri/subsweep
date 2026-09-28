@@ -3,7 +3,7 @@
 // factor: dense corrects by Woodbury, block refactors from the first changed
 // level, and sparse refactors every sweep
 #include "paper_figs/common/models.hpp"
-#include "paper_figs/common/ordered_sweeps.hpp"
+#include <subsweep.hpp>
 #include "plot/plot.hpp"
 #include <algorithm>
 #include <chrono>
@@ -24,7 +24,11 @@ constexpr unsigned seed = 42;
 template <typename ComputeZ>
 std::pair<double, idx> run(const reaction_network<level_function> &rates, idx capacity,
                            ComputeZ compute_Z) {
-    sweep_settings settings{.capacity = capacity, .sweep_limit = sweeps, .shed_by_level = true};
+    sweep_settings settings{.capacity = capacity,
+                            .negligible_rate = 1e-6,
+                            .shed_by_level = true,
+                            .seed = seed,
+                            .sweep_limit = sweeps};
     idx reused = 0;
     auto counted = [&](const auto &D, auto previous) {
         auto Z = compute_Z(D, previous);
@@ -35,10 +39,12 @@ std::pair<double, idx> run(const reaction_network<level_function> &rates, idx ca
         }
         return Z;
     };
+    // the sweep's own loop, so that the reuse of each factor can be counted
     auto start = std::chrono::steady_clock::now();
-    auto trajectories =
-        run_ordered_sweeps(rates, oregonator_initial, 1, std::numeric_limits<real>::infinity(),
-                           settings, counted, seed);
+    auto trajectories = detail::ordered_sweeps(
+        rates, oregonator_initial, 1, std::numeric_limits<real>::infinity(),
+        detail::capacity_selection<state>(rates, settings), counted, settings.sweep_limit,
+        settings.negligible_rate, settings.seed);
     double wall =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     if (trajectories.front().states.size() < sweeps + 1) {

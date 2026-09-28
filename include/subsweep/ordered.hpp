@@ -4,6 +4,7 @@
 #include "stats/selection.hpp"
 #include "stochastic/rng.hpp"
 #include "subsweep/exit.hpp"
+#include "subsweep/selection.hpp"
 #include "subsweep/sweep.hpp"
 #include <algorithm>
 #include <limits>
@@ -27,15 +28,15 @@ struct trajectory {
     }
 };
 
-// `choose_D` picks each D and `compute_Z` represents Z = R^{-1} for it, in any
-// of the three computational regimes
-template <typename State, rate_oracle<State> Rates, subnetwork_choice<State> ChooseD,
-          inverse_representation<State> ComputeZ>
+namespace detail {
+
+// Algorithm 1, with `choose_D` picking each D and `compute_Z` representing
+// Z = R^{-1} for it
+template <typename State, rate_oracle<State> Rates, typename ChooseD, typename ComputeZ>
 [[nodiscard]] array<trajectory<State>>
-ordered_subsweep(const Rates &rates, const State &initial, idx walkers, real final_time,
-                 ChooseD choose_D, ComputeZ compute_Z,
-                 idx sweep_limit = std::numeric_limits<idx>::max(), real negligible_rate = 0.0,
-                 unsigned seed = 42) {
+ordered_sweeps(const Rates &rates, const State &initial, idx walkers, real final_time,
+               ChooseD choose_D, ComputeZ compute_Z, idx sweep_limit, real negligible_rate,
+               unsigned seed) {
     if (walkers == 0 || !(final_time > 0.0)) {
         throw std::invalid_argument("ordered subsweep needs walkers and a positive final time");
     }
@@ -139,6 +140,22 @@ ordered_subsweep(const Rates &rates, const State &initial, idx walkers, real fin
         }
     }
     return trajectories;
+}
+
+} // namespace detail
+
+// Algorithm 1: `walkers` trajectories of the chain from `initial` until
+// `final_time`. Each sweep advances a walker by its conditional expected duration
+template <typename State, rate_oracle<State> Rates>
+[[nodiscard]] array<trajectory<State>> ordered_subsweep(const Rates &rates, const State &initial,
+                                                        idx walkers, real final_time,
+                                                        const sweep_settings &settings = {}) {
+    return detail::with_regime<State, Rates>(settings.regime, [&](auto compute_Z) {
+        return detail::ordered_sweeps(rates, initial, walkers, final_time,
+                                      detail::capacity_selection<State>(rates, settings),
+                                      compute_Z, settings.sweep_limit, settings.negligible_rate,
+                                      settings.seed);
+    });
 }
 
 } // namespace subsweep

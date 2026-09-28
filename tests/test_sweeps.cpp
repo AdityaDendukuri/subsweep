@@ -3,31 +3,10 @@
 #include "check.hpp"
 #include "models.hpp"
 #include "quadrature/talbot.hpp"
-#include "stochastic/categorical.hpp"
 #include <cmath>
 
 using namespace subsweep;
 using namespace fixtures;
-
-// multinomial resampling of q onto `particles` equally weighted particles
-auto resampling(idx particles) {
-    return [particles](const unordered_map<counts, real> &q, num::rng &random) {
-        array<counts> states;
-        array<real> weights;
-        real total = 0.0;
-        for (const auto &[x, mass] : q) {
-            states.push_back(x);
-            weights.push_back(mass);
-            total += mass;
-        }
-        num::categorical_sampler sample(weights);
-        unordered_map<counts, real> rho;
-        for (idx particle = 0; particle < particles; ++particle) {
-            rho[states[sample(random)]] += total / static_cast<real>(particles);
-        }
-        return rho;
-    };
-}
 
 // the birth-death density at `time` from zero, a Poisson law with mean
 // (up / down)(1 - e^{-down time})
@@ -38,17 +17,10 @@ real poisson_density(int n, real up, real down, real time) {
 
 int main() {
     auto rates = pure_birth(2.0);
-    auto one_state = [&](const array<std::pair<counts, real>> &entrances, const auto *,
-                        const auto *) {
-        array<counts> states;
-        for (const auto &[x, weight] : entrances) {
-            states.push_back(x);
-        }
-        return states;
-    };
-    auto compute_Z = [](const auto &D, auto) { return num::lu(D.matrix(), num::no_pivot); };
+    // capacity one without growth makes D exactly the entrances
+    sweep_settings one_state{.capacity = 1, .depth = 0, .regime = regime::dense};
 
-    auto trajectories = ordered_subsweep(rates, counts{0}, 1, 1.1, one_state, compute_Z);
+    auto trajectories = ordered_subsweep(rates, counts{0}, 1, 1.1, one_state);
     check::that(trajectories[0].states.size() == 4, "ordered: two exits and the final time");
     check::that(trajectories[0].sweeps() == 2, "ordered: the repeated final state is not a sweep");
     check::that(trajectories[0].states[2] == counts{2},
@@ -56,55 +28,57 @@ int main() {
     check::close(trajectories[0].times[1], 0.5, "ordered: first conditional expected exit time");
     check::close(trajectories[0].times[2], 1.0, "ordered: second conditional expected exit time");
 
-    auto limited = ordered_subsweep(rates, counts{0}, 1, 100.0, one_state, compute_Z, 1);
+    sweep_settings limited_settings = one_state;
+    limited_settings.sweep_limit = 1;
+    auto limited = ordered_subsweep(rates, counts{0}, 1, 100.0, limited_settings);
     check::that(limited[0].sweeps() == 1, "ordered: sweep limit stops after one exit");
     check::close(limited[0].times.back(), 0.5,
                  "ordered: sweep limit preserves the time actually reached");
 
-    auto exact_boundary = [](const unordered_map<counts, real> &q, num::rng &) { return q; };
-    auto sequence = unordered_subsweep(rates, counts{0}, 3, one_state, compute_Z, exact_boundary);
+    // each boundary distribution of pure birth is one state, so resampling is exact
+    auto sequence = unordered_subsweep(rates, counts{0}, 3, one_state);
     check::that(sequence.sweeps() == 3, "unordered: requested sweeps are recorded");
 
-    auto sparse_Z = [](const auto &D, auto) { return num::lu(D.matrix(), num::sparse); };
-    auto dense_sequence =
-        unordered_subsweep(rates, counts{0}, 3, one_state, sparse_Z, exact_boundary);
-    check::that(dense_sequence.sweeps() == 3,
+    sweep_settings sparse_one_state = one_state;
+    sparse_one_state.regime = regime::sparse;
+    auto sparse_sequence = unordered_subsweep(rates, counts{0}, 3, sparse_one_state);
+    check::that(sparse_sequence.sweeps() == 3,
                 "unordered: the sparse regime records the requested sweeps");
 
-    // every walk subnetwork has five states, so successive matrices differ
-    // only at the slots the walk left behind
+    // the dense regime corrects the last factor, and the sparse regime refactors,
+    // so the two must sample the same walk
     auto walk = random_walk(0.3);
-    auto neighborhood = [&](const array<std::pair<counts, real>> &entrances, const auto *,
-                        const auto *) {
-        return enumerate_states(walk, array<counts>{entrances.front().first}, 2);
-    };
-    idx reuses = 0;
-    auto reused_Z = [&](const auto &D, auto previous) {
-        auto Z = num::lu(D.matrix(), num::no_pivot, previous, D.changed());
-        if (Z.reused()) {
-            ++reuses;
-        }
-        return Z;
-    };
-    auto fresh = ordered_subsweep(walk, counts{0}, 1, 5.0, neighborhood, compute_Z);
-    auto reused = ordered_subsweep(walk, counts{0}, 1, 5.0, neighborhood, reused_Z);
+    sweep_settings window{.capacity = 5, .depth = 2, .regime = regime::dense};
+    sweep_settings refactored = window;
+    refactored.regime = regime::sparse;
+    auto reused = ordered_subsweep(walk, counts{0}, 1, 5.0, window);
+    auto fresh = ordered_subsweep(walk, counts{0}, 1, 5.0, refactored);
     check::that(fresh[0].states == reused[0].states, "ordered: reuse keeps the sampled path");
     real worst = 0.0;
     for (idx k = 0; k < fresh[0].times.size(); ++k) {
         worst = std::max(worst, std::abs(fresh[0].times[k] - reused[0].times[k]));
     }
     check::close(worst, 0.0, "ordered: reuse keeps the exit times", 1e-10);
+    idx reuses = 0;
+    auto counted_Z = [&](const subnetwork<counts> &D, auto previous) {
+        auto Z = num::lu(D.matrix(), num::no_pivot, previous, D.changed());
+        reuses += Z.reused() ? 1 : 0;
+        return Z;
+    };
+    (void)detail::ordered_sweeps(walk, counts{0}, 1, 5.0,
+                                 detail::capacity_selection<counts>(walk, window), counted_Z,
+                                 window.sweep_limit, window.negligible_rate, window.seed);
     check::that(reuses > 0, "ordered: aligned walk subnetworks reuse the factor");
 
     constexpr real time = 0.7;
     auto p = reconstruct_density(sequence, num::talbot_contour(time, 24), false);
-    auto dense_p = reconstruct_density(dense_sequence, num::talbot_contour(time, 24), false);
+    auto sparse_p = reconstruct_density(sparse_sequence, num::talbot_contour(time, 24), false);
     real e = std::exp(-2.0 * time);
     check::close(p.probability[0], e, "unordered: first Poisson state", 1e-10);
     check::close(p.probability[1], 2.0 * time * e, "unordered: second Poisson state", 1e-10);
     check::close(p.probability[2], 2.0 * time * time * e, "unordered: third Poisson state", 1e-10);
-    check::close(dense_p.probability[2], p.probability[2],
-                 "unordered: dense and sparse subnetworks agree", 1e-12);
+    check::close(sparse_p.probability[2], p.probability[2],
+                 "unordered: the dense and sparse regimes agree", 1e-12);
 
 
     // Resampling keeps only the sampled support of each exit distribution, and
@@ -113,17 +87,13 @@ int main() {
     // particle count. D is the entrances alone, so every exit is resampled
     constexpr real up = 2.0, down = 1.0, horizon = 3.0;
     auto births_and_deaths = birth_death(up, down);
-    auto entrances_only = [](const array<std::pair<counts, real>> &entrances, const auto *,
-                             const auto *) {
-        array<counts> states;
-        for (const auto &[x, weight] : entrances) {
-            states.push_back(x);
-        }
-        return states;
-    };
     auto resampled_density = [&](idx particles) {
-        auto resampled = unordered_subsweep(births_and_deaths, counts{0}, 200, entrances_only,
-                                            sparse_Z, resampling(particles), 1e-12);
+        sweep_settings entrances_only{.capacity = 1,
+                                      .depth = 0,
+                                      .regime = regime::sparse,
+                                      .samples = particles,
+                                      .negligible_mass = 1e-12};
+        auto resampled = unordered_subsweep(births_and_deaths, counts{0}, 200, entrances_only);
         return reconstruct_density(resampled, num::talbot_contour(horizon, 24), false);
     };
     auto few = resampled_density(10);

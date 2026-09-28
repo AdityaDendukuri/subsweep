@@ -51,7 +51,7 @@ concept leveled_oracle = rate_oracle<Rates, State> && requires(const Rates &rate
 };
 
 // a rate oracle that lists every transition out of x, as (y, rate). The
-// unordered sweep and `enumerate_states` need it
+// unordered sweep needs it, and both sweeps use it to grow each subnetwork
 template <typename Rates, typename State>
 concept listed_oracle = rate_oracle<Rates, State> && requires(const Rates &rates, const State &x) {
     {rates.transitions(x)}->std::convertible_to<array<std::pair<State, real>>>;

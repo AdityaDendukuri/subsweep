@@ -10,6 +10,7 @@
 #include "subsweep/ordered.hpp"
 #include "subsweep/reaction_network.hpp"
 #include "subsweep/scores.hpp"
+#include "subsweep/selection.hpp"
 #include "subsweep/subnetwork.hpp"
 #include "subsweep/sweep.hpp"
 #include "subsweep/unordered.hpp"

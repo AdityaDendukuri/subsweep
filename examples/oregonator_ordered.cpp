@@ -11,26 +11,11 @@ int main() {
     const auto rates = oregonator();
     state initial = oregonator_initial_state();
 
-    // the entrance states determine D. This example adds two reaction layers
-    auto choose_D = [&](const array<std::pair<state, real>> &entrances, const auto *,
-                        const auto *) {
-        array<state> seeds;
-        for (const auto &[x, weight] : entrances) {
-            seeds.push_back(x);
-        }
-        return enumerate_states(rates, seeds, 2);
-    };
-
-    // the factorization selects one of the three computational regimes. Passing
-    // the previous factor lets it reuse the slots of D that did not change
-    auto compute_Z = [](const auto &D, auto previous) {
-        return num::lu(D.matrix(), num::blocks(D.levels()), previous, D.changed());
-    };
-    // dense:  return num::lu(D.matrix(), num::no_pivot, previous, D.changed());
-    // Sparse: return num::lu(D.matrix(), num::sparse);
-
+    // D holds at most 120 states and grows by two reaction layers. The
+    // Oregonator has levels, so the block regime factors R
+    sweep_settings settings{.capacity = 120, .depth = 2, .sweep_limit = sweep_limit};
     array<trajectory<state>> trajectories =
-        ordered_subsweep(rates, initial, walkers, 1.0, choose_D, compute_Z, sweep_limit, 0.0, 42);
+        ordered_subsweep(rates, initial, walkers, 1.0, settings);
 
     for (idx walker = 0; walker < trajectories.size(); ++walker) {
         const auto &trajectory = trajectories[walker];

@@ -8,11 +8,12 @@
 #include "io/sparse_json.hpp"
 #include "linear/eigen/jacobi_eig.hpp"
 #include "paper_figs/common/laplacian_chain.hpp"
-#include "paper_figs/common/unordered_sweeps.hpp"
 #include "plot/plot.hpp"
 #include "stats/selection.hpp"
 #include "structures/containers/indexed_priority_queue.hpp"
+#include <subsweep.hpp>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <string>
 
@@ -220,36 +221,21 @@ inline curves ordered_committor_means(const laplacian_problem &problem, idx init
     return detail::reduce(per_sample, times.size());
 }
 
-// the unordered chain from `initial` on a first window of `capacity` states
-// nearest by stationary weight, with multinomial particle resampling, and
-// its reconstructed committor means at `times`
+// the unordered chain from `initial` with subnetworks of `capacity` states and
+// `capacity` resampled particles, and its reconstructed committor means at `times`
 inline curves unordered_committor_means(const laplacian_problem &problem, idx initial,
                                         const array<real> &times, int count, idx capacity,
                                         unsigned seed) {
-    sweep_settings settings{
-        .capacity = capacity,
-        .samples = capacity,
-    };
+    // D grows by as many layers as it takes to reach capacity
+    sweep_settings settings{.capacity = capacity,
+                            .depth = std::numeric_limits<int>::max(),
+                            .regime = regime::sparse,
+                            .seed = seed,
+                            .samples = capacity,
+                            .negligible_mass = 1e-6};
     laplacian_chain rates{problem.laplacian, problem.h};
-    bool first_subnetwork = true;
-    auto choose_states = [&](const array<std::pair<num::multi_index, real>> &rho) {
-        array<num::multi_index> states;
-        if (first_subnetwork) {
-            first_subnetwork = false;
-            for (idx state :
-                 laplacian_neighborhood(problem.laplacian, problem.h, initial, capacity)) {
-                states.push_back(num::multi_index{static_cast<int>(state)});
-            }
-            return states;
-        }
-        for (const auto &[x, weight] : rho) {
-            states.push_back(x);
-        }
-        return states;
-    };
-    auto compute_Z = [](const auto &D, auto) { return num::lu(D.matrix(), num::sparse); };
-    auto chain = run_unordered_sweeps(rates, num::multi_index{static_cast<int>(initial)}, count,
-                                      choose_states, compute_Z, settings, seed);
+    auto chain =
+        unordered_subsweep(rates, num::multi_index{static_cast<int>(initial)}, count, settings);
     curves result;
     for (real time : times) {
         auto density = reconstruct_density(chain, num::talbot_contour(time, 14));

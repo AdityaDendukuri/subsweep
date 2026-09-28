@@ -1,7 +1,6 @@
 // ordered subsweep versus SSA on the Oregonator: ensemble means of the
 // three species through the final time, with 95% bands
 #include "paper_figs/common/models.hpp"
-#include "paper_figs/common/ordered_sweeps.hpp"
 #include "paper_figs/common/ssa.hpp"
 #include "paper_figs/common/summary.hpp"
 #include <fstream>
@@ -16,11 +15,7 @@ namespace {
 array<trajectory<state>> simulate_ordered(const reaction_network<level_function> &rates,
                                           idx walkers, real final_time,
                                           const sweep_settings &settings) {
-    auto compute_Z = [](const auto &D, auto previous) {
-        return num::lu(D.matrix(), num::blocks(D.levels()), previous, D.changed());
-    };
-    return run_ordered_sweeps(rates, oregonator_initial, walkers, final_time, settings, compute_Z,
-                              42);
+    return ordered_subsweep(rates, oregonator_initial, walkers, final_time, settings);
 }
 
 array<trajectory<state>> simulate_ssa_ensemble(const reaction_network<level_function> &rates,
@@ -87,7 +82,7 @@ int main() {
     constexpr idx walkers = 100, ssa_walkers = 200, samples = 601;
     constexpr real final_time = 1.5;
     auto rates = oregonator();
-    sweep_settings settings{.capacity = 120, .sweep_limit = 600000};
+    sweep_settings settings{.capacity = 120, .negligible_rate = 1e-6, .sweep_limit = 600000};
 
     auto sweep_trajectories = simulate_ordered(rates, walkers, final_time, settings);
     auto ssa_trajectories =
