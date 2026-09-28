@@ -1,4 +1,4 @@
-// Algorithm 1 for several ordered Oregonator trajectories sharing each D and Z.
+// Algorithm 1 for several ordered Oregonator trajectories sharing each D and Z
 #include "common/oregonator.hpp"
 #include <iostream>
 
@@ -8,28 +8,25 @@ using namespace subsweep::examples;
 int main() {
     constexpr idx walkers = 8;
     constexpr idx sweep_limit = 5;
-    const oregonator_rates rates;
-    const state initial = oregonator_initial_state();
+    const auto rates = oregonator();
+    state initial = oregonator_initial_state();
 
-    // The entrance states determine D. This example adds two reaction layers.
-    auto choose_D = [&](const array<weighted_state<state>> &entrances) {
+    // the entrance states determine D. This example adds two reaction layers
+    auto choose_D = [&](const array<std::pair<state, real>> &entrances, const auto *,
+                        const auto *) {
         array<state> seeds;
-        for (const auto &entrance : entrances) {
-            seeds.push_back(entrance.state);
+        for (const auto &[x, weight] : entrances) {
+            seeds.push_back(x);
         }
-        array<state> states = enumerate_states(rates, seeds, 2);
-        return make_subnetwork(rates, std::move(states));
+        return enumerate_states(rates, seeds, 2);
     };
 
-    // The factorization callback selects one of the three computational regimes.
-    auto compute_Z = [](const auto &D) {
-        array<idx> levels;
-        for (const state &x : D.states()) {
-            levels.push_back(oregonator_level(x));
-        }
-        return num::lu(D.matrix(), num::blocks(levels));
+    // the factorization selects one of the three computational regimes. Passing
+    // the previous factor lets it reuse the slots of D that did not change
+    auto compute_Z = [](const auto &D, auto previous) {
+        return num::lu(D.matrix(), num::blocks(D.levels()), previous, D.changed());
     };
-    // Dense:  return num::lu(D.matrix(), num::no_pivot);
+    // dense:  return num::lu(D.matrix(), num::no_pivot, previous, D.changed());
     // Sparse: return num::lu(D.matrix(), num::sparse);
 
     array<trajectory<state>> trajectories =

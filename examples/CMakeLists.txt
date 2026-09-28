@@ -8,6 +8,7 @@ endfunction()
 subsweep_example(oregonator_ordered)
 subsweep_example(oregonator_trajectory)
 subsweep_example(oregonator_unordered)
+subsweep_example(grid_drift)
 
 # Figure generation keeps experiment settings, ensemble bookkeeping, and
 # plotting code separate from the examples of the library API.

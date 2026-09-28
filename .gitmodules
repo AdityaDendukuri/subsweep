@@ -1,0 +1,5 @@
+[submodule "ext/numerics"]
+	path = ext/numerics
+	url = https://github.com/AdityaDendukuri/numerics.git
+	shallow = true
+	branch = main

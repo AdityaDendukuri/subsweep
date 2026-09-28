@@ -1,11 +1,11 @@
-// Unordered subnetwork sweeping (Algorithm 2 of the paper).
+// unordered subnetwork sweeping (Algorithm 2 of the paper)
 #pragma once
 
+#include "subsweep/exit.hpp"
 #include "subsweep/laplace.hpp"
-#include "subsweep/ordered.hpp"
+#include "subsweep/sweep.hpp"
 #include <algorithm>
 #include <optional>
-#include <type_traits>
 
 namespace subsweep {
 
@@ -25,9 +25,10 @@ struct sweep_sequence {
     [[nodiscard]] idx sweeps() const { return stages.size(); }
 };
 
-// `choose_D(entrances)` constructs D and R, `compute_Z(D)` represents
-// Z = R^{-1}, and `sparsify(q, random)` selects the next entrance measure.
-template <typename State, typename Rates, typename ChooseD, typename ComputeZ, typename Sparsify>
+// `choose_D` picks each D, `compute_Z` represents Z = R^{-1} for it, and
+// `sparsify` selects the next entrance measure
+template <typename State, listed_oracle<State> Rates, subnetwork_choice<State> ChooseD,
+          inverse_representation<State> ComputeZ, sparsification<State> Sparsify>
 [[nodiscard]] sweep_sequence<State>
 unordered_subsweep(const Rates &rates, const State &initial, idx sweeps, ChooseD choose_D,
                    ComputeZ compute_Z, Sparsify sparsify, real negligible_mass = 0.0,
@@ -36,7 +37,7 @@ unordered_subsweep(const Rates &rates, const State &initial, idx sweeps, ChooseD
         throw std::invalid_argument("unordered subsweep needs a positive sweep count");
     }
     sweep_sequence<State> sequence;
-    table<State, idx> global_row;
+    unordered_map<State, idx> global_row;
     auto global_index = [&](const State &state) {
         auto [entry, added] = global_row.emplace(state, sequence.states.size());
         if (added) {
@@ -46,14 +47,17 @@ unordered_subsweep(const Rates &rates, const State &initial, idx sweeps, ChooseD
     };
 
     num::rng random(seed);
-    table<State, real> rho{{initial, 1.0}};
-    table<State, real> correction{{initial, 1.0}};
-    using subnetwork_type =
-        std::remove_cvref_t<std::invoke_result_t<ChooseD, const array<weighted_state<State>> &>>;
-    std::optional<subnetwork_type> previous;
+    unordered_map<State, real> rho{{initial, 1.0}};
+    // the type of factor that compute_Z returns, known before the first sweep
+    using factor = factor_of<ComputeZ, State>;
+    // D and u are empty, and Z is absent, before the first sweep
+    subnetwork<State> D;
+    std::optional<factor> Z;
+    num::vec u;
 
     for (idx sweep = 0; sweep < sweeps; ++sweep) {
-        array<weighted_state<State>> entrances;
+        // the entrances are the sparsified exit distribution of the last sweep
+        array<std::pair<State, real>> entrances;
         real total = 0.0;
         for (const auto &[state, mass] : rho) {
             entrances.push_back({state, mass});
@@ -63,87 +67,75 @@ unordered_subsweep(const Rates &rates, const State &initial, idx sweeps, ChooseD
             break;
         }
 
-        subnetwork_type D = choose_D(entrances);
+        // the states of the last D, whose transitions into entering states form T
+        array<State> previous(D.states().begin(), D.states().end());
+        update_subnetwork(D, choose_subnetwork(choose_D, D, entrances, u), rates);
         num::vec rho_D(D.size(), 0.0);
-        for (const auto &entrance : entrances) {
-            const auto i = D.find(entrance.state);
+        for (const auto &[x, weight] : entrances) {
+            auto i = D.find(x);
             if (!i) {
                 throw std::invalid_argument("each entrance must belong to the subnetwork");
             }
-            rho_D[*i] += entrance.weight / total;
+            rho_D[*i] += weight / total;
         }
 
+        // the global index of each state of D, for the reconstruction
         array<idx> global;
-        num::vec entrance_scale(D.size(), 0.0);
         for (idx i = 0; i < D.size(); ++i) {
             global.push_back(global_index(D.state(i)));
-            if (const auto found = correction.find(D.state(i)); found != correction.end()) {
-                entrance_scale[i] = found->second;
-            }
         }
-        if (previous) {
+
+        if (!previous.empty()) {
             array<idx> rows, columns;
             array<real> values;
-            for (idx i = 0; i < previous->size(); ++i) {
-                rates(previous->state(i), [&](State destination, real rate) {
-                    if (rate > 0.0 && !previous->find(destination)) {
-                        if (const auto j = D.find(destination)) {
-                            rows.push_back(*j);
-                            columns.push_back(i);
-                            values.push_back(entrance_scale[*j] * rate);
-                        }
+            for (idx i = 0; i < previous.size(); ++i) {
+                for (auto [j, rate] : rates.outgoing(previous[i], D)) {
+                    if (rate > 0.0 && D.entered(j)) {
+                        rows.push_back(j);
+                        columns.push_back(i);
+                        values.push_back(rate);
                     }
-                });
+                }
             }
             sequence.stages.back().T =
-                num::spmat::from_triplets(D.size(), previous->size(), rows, columns, values);
+                num::spmat::from_triplets(D.size(), previous.size(), rows, columns, values);
         } else {
             sequence.initial_row = *D.find(initial);
         }
-        sequence.stages.emplace_back(D.matrix());
+
+        sequence.stages.push_back({D.matrix()});
         sequence.global_state.push_back(std::move(global));
 
-        auto Z = compute_Z(D);
-        num::vec u = occupation_times(Z, rho_D);
-        table<State, real> q = exit_distribution(rates, D, u);
-        previous = std::move(D);
+        update_factor(Z, D, compute_Z);
+        u = occupation_times(*Z, rho_D);
+        unordered_map<State, real> q = exit_distribution(rates, D, u);
+
         if (q.empty()) {
             break;
         }
 
         rho = sparsify(q, random);
-        real q_total = 0.0, rho_total = 0.0;
-        for (const auto &[state, mass] : q) {
-            q_total += mass;
-        }
-        for (const auto &[state, mass] : rho) {
-            rho_total += mass;
-        }
-        correction.clear();
-        if (q_total > 0.0 && rho_total > 0.0) {
-            for (const auto &[state, sampled_mass] : rho) {
-                correction[state] = (sampled_mass / rho_total) / (q.at(state) / q_total);
-            }
-        }
     }
     return sequence;
 }
 
-template <typename State, typename Contour>
+// the density at the time of the inversion contour `nodes`, such as
+// num::talbot_contour(t, modes)
+template <typename State>
 [[nodiscard]] distribution<State> reconstruct_density(const sweep_sequence<State> &sequence,
-                                                      real time, Contour contour,
+                                                      view<const num::contour_node> nodes,
                                                       bool normalize = true) {
-    array<num::vec> local =
-        reconstruct_laplace(sequence.stages, sequence.initial_row, time, std::move(contour));
+    array<num::vec> local = inverse_laplace(sequence.stages, sequence.initial_row, nodes);
+    // sum each state's contributions over the sweeps, then clip and normalize once
     distribution<State> result{sequence.states, num::vec(sequence.states.size(), 0.0)};
     for (idx sweep = 0; sweep < local.size(); ++sweep) {
         for (idx i = 0; i < local[sweep].size(); ++i) {
-            result.probability[sequence.global_state[sweep][i]] +=
-                std::max(real{0.0}, local[sweep][i]);
+            result.probability[sequence.global_state[sweep][i]] += local[sweep][i];
         }
     }
     real mass = 0.0;
-    for (real value : result.probability) {
+    for (real &value : result.probability) {
+        value = std::max(real{0.0}, value);
         mass += value;
     }
     if (normalize && mass > 0.0) {

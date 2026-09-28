@@ -1,19 +1,17 @@
-// Michaelis--Menten density from unordered subsweep, compared with FSP.
+// Michaelis--Menten density from unordered subsweep, compared with FSP
 #include "paper_figs/common/models.hpp"
-#include "paper_figs/common/rate_matrix.hpp"
 #include "paper_figs/common/unordered_sweeps.hpp"
 #include "plot/plot.hpp"
-#include "subsweep/subsweep.hpp"
 #include <map>
 #include <numerics.hpp>
 
 using namespace subsweep;
 using namespace subsweep::examples;
 
-// The support and one layer of products around it.
+// the support and one layer of products around it
 template <typename Rates>
 array<state> expanded_support(const Rates &rates, const array<state> &support) {
-    key_set<state> seen;
+    unordered_set<state> seen;
     array<state> states;
     for (const state &x : support) {
         if (seen.insert(x).second) {
@@ -21,18 +19,18 @@ array<state> expanded_support(const Rates &rates, const array<state> &support) {
         }
     }
     for (const state &x : support) {
-        rates(x, [&](const state &y, real) {
+        for (const auto &[y, rate] : rates.transitions(x)) {
             if (seen.insert(y).second) {
                 num::append(states, y);
             }
-        });
+        }
     }
     return states;
 }
 
-distribution<state> reference_density(const reaction_problem &model, real final_time) {
+distribution<state> reference_density(const reaction_network<> &rates, real final_time) {
     // S + C + P = 50 and E + C = 10. These two conservation laws make the
-    // complete reachable state space small enough for a direct FSP reference.
+    // complete reachable state space small enough for a direct FSP reference
     array<state> states;
     for (int complex = 0; complex <= 10; ++complex) {
         for (int product = 0; product <= 50 - complex; ++product) {
@@ -40,21 +38,20 @@ distribution<state> reference_density(const reaction_problem &model, real final_
         }
     }
 
-    table<state, idx> row;
+    unordered_map<state, idx> row;
     for (idx i = 0; i < states.size(); ++i) {
         row.emplace(states[i], i);
     }
     num::mat Q(states.size(), states.size(), 0.0);
-    const auto rates = reaction_rate_matrix(model);
     for (idx i = 0; i < states.size(); ++i) {
-        rates(states[i], [&](const state &destination, real rate) {
+        for (const auto &[destination, rate] : rates.transitions(states[i])) {
             Q(row.at(destination), i) += rate;
             Q(i, i) -= rate;
-        });
+        }
     }
 
     num::vec p0(states.size(), 0.0);
-    p0[row.at(model.initial)] = 1.0;
+    p0[row.at(michaelis_menten_initial)] = 1.0;
     num::vec p = num::expv(final_time, num::operators::dense_op(Q), p0, 50, 1e-13);
     num::clip_and_normalize_nonnegative(p);
     return {std::move(states), std::move(p)};
@@ -94,22 +91,23 @@ void plot_marginals(const distribution<state> &density, const distribution<state
 }
 
 int main() {
-    const reaction_problem model = michaelis_menten();
-    const auto rates = reaction_rate_matrix(model);
+    auto rates = michaelis_menten();
     constexpr real final_time = 10.0;
     constexpr int sweeps = 30;
-    const sweep_settings settings{.capacity = 60};
-    const auto choose_states = [&](const array<weighted_state<state>> &entrances) {
+    sweep_settings settings{.capacity = 60};
+    auto choose_states = [&](const array<std::pair<state, real>> &entrances) {
         array<state> support;
-        for (const auto &entrance : entrances) {
-            support.push_back(entrance.state);
+        for (const auto &[x, weight] : entrances) {
+            support.push_back(x);
         }
         return expanded_support(rates, support);
     };
-    auto compute_Z = [](const auto &D) { return num::lu(D.matrix(), num::no_pivot); };
+    auto compute_Z = [](const auto &D, auto) { return num::lu(D.matrix(), num::no_pivot); };
     auto sequence =
-        run_unordered_sweeps(rates, model.initial, sweeps, choose_states, compute_Z, settings, 42);
-    const distribution<state> density = talbot(sequence, final_time);
+        run_unordered_sweeps(rates, michaelis_menten_initial, sweeps, choose_states, compute_Z,
+                             settings, 42);
+    distribution<state> density =
+        reconstruct_density(sequence, num::talbot_contour(final_time, 24));
 
-    plot_marginals(density, reference_density(model, final_time));
+    plot_marginals(density, reference_density(rates, final_time));
 }

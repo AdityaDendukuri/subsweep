@@ -1,0 +1,7 @@
+# open a pull request when numerics main moves past the ext/numerics pin
+version: 2
+updates:
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: daily

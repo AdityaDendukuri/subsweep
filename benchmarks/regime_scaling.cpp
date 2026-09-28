@@ -1,7 +1,9 @@
-// Wall time of the same Oregonator sweep loop under the three factorizations.
+// wall time of 1,000 ordered sweeps of one Oregonator walker in each of the
+// three regimes, against the capacity. Each factorization receives the previous
+// factor: dense corrects by Woodbury, block refactors from the first changed
+// level, and sparse refactors every sweep
 #include "paper_figs/common/models.hpp"
 #include "paper_figs/common/ordered_sweeps.hpp"
-#include "paper_figs/common/rate_matrix.hpp"
 #include "plot/plot.hpp"
 #include <algorithm>
 #include <chrono>
@@ -18,55 +20,75 @@ namespace {
 constexpr idx sweeps = 1000;
 constexpr unsigned seed = 42;
 
+// the wall time and the number of reused factors
 template <typename ComputeZ>
-double run(const reaction_problem &model, idx capacity, ComputeZ compute_Z) {
-    sweep_settings settings{.capacity = capacity, .sweep_limit = sweeps};
-    auto rates = reaction_rate_matrix(model);
+std::pair<double, idx> run(const reaction_network<level_function> &rates, idx capacity,
+                           ComputeZ compute_Z) {
+    sweep_settings settings{.capacity = capacity, .sweep_limit = sweeps, .shed_by_level = true};
+    idx reused = 0;
+    auto counted = [&](const auto &D, auto previous) {
+        auto Z = compute_Z(D, previous);
+        if constexpr (requires { Z.reused(); }) {
+            if (Z.reused()) {
+                ++reused;
+            }
+        }
+        return Z;
+    };
     auto start = std::chrono::steady_clock::now();
-    auto trajectories = run_ordered_sweeps(
-        rates, model.initial, 1, std::numeric_limits<real>::infinity(), settings, compute_Z, seed);
+    auto trajectories =
+        run_ordered_sweeps(rates, oregonator_initial, 1, std::numeric_limits<real>::infinity(),
+                           settings, counted, seed);
+    double wall =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     if (trajectories.front().states.size() < sweeps + 1) {
         throw std::runtime_error("the walker did not complete every sweep");
     }
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    return {wall, reused};
 }
 
 template <typename ComputeZ>
-double median(const reaction_problem &model, idx capacity, ComputeZ compute_Z) {
-    std::array<double, 3> wall;
-    for (double &value : wall) {
-        value = run(model, capacity, compute_Z);
+std::pair<double, idx> median(const reaction_network<level_function> &rates, idx capacity,
+                              ComputeZ compute_Z) {
+    std::array<std::pair<double, idx>, 3> runs;
+    for (auto &m : runs) {
+        m = run(rates, capacity, compute_Z);
     }
-    std::sort(wall.begin(), wall.end());
-    return wall[1];
+    std::sort(runs.begin(), runs.end());
+    return runs[1];
 }
 
 } // namespace
 
 int main(int argc, char **argv) {
-    reaction_problem model = oregonator();
+    auto rates = oregonator();
     array<idx> capacities{60, 120, 240, 360, 480, 600};
     std::array<array<real>, 3> wall;
     std::ofstream csv(argc > 1 ? argv[1] : "regime_scaling.csv");
-    csv << "regime,capacity,wall\n";
+    csv << "regime,capacity,wall,reused\n";
+    std::cout << "regime  capacity  wall (s)  reused/1000\n";
 
+    auto dense = [](const auto &D, auto previous) {
+        return num::lu(D.matrix(), num::no_pivot, previous, D.changed());
+    };
+    auto block = [](const auto &D, auto previous) {
+        return num::lu(D.matrix(), num::blocks(D.levels()), previous, D.changed());
+    };
+    auto sparse = [](const auto &D, auto) { return num::lu(D.matrix(), num::sparse); };
+
+    const char *name[] = {"dense", "block", "sparse"};
     for (idx capacity : capacities) {
-        auto dense = [](const auto &D) { return num::lu(D.matrix(), num::no_pivot); };
-        auto block = [](const auto &D) {
-            array<idx> levels;
-            for (const state &x : D.states()) {
-                levels.push_back(oregonator_level(x));
-            }
-            return num::lu(D.matrix(), num::blocks(levels));
-        };
-        auto sparse = [](const auto &D) { return num::lu(D.matrix(), num::sparse); };
-        wall[0].push_back(median(model, capacity, dense));
-        wall[1].push_back(median(model, capacity, block));
-        wall[2].push_back(median(model, capacity, sparse));
-        const char *name[] = {"dense", "block", "sparse"};
+        const std::pair<double, idx> m[] = {median(rates, capacity, dense),
+                                            median(rates, capacity, block),
+                                            median(rates, capacity, sparse)};
         for (idx r = 0; r < 3; ++r) {
-            csv << name[r] << ',' << capacity << ',' << std::setprecision(10) << wall[r].back()
-                << '\n';
+            auto [seconds, reused] = m[r];
+            wall[r].push_back(seconds);
+            csv << name[r] << ',' << capacity << ',' << std::setprecision(10) << seconds << ','
+                << reused << '\n';
+            std::cout << std::setw(6) << name[r] << std::setw(10) << capacity << std::setw(10)
+                      << std::fixed << std::setprecision(4) << seconds << std::setw(13) << reused
+                      << '\n';
         }
     }
 
@@ -74,7 +96,6 @@ int main(int argc, char **argv) {
     for (idx capacity : capacities) {
         n.push_back(static_cast<real>(capacity));
     }
-    const char *name[] = {"dense", "block", "sparse"};
     const char *color[] = {"#1f77b4", "#d62728", "#2ca02c"};
     for (idx r = 0; r < 3; ++r) {
         num::plt::plot(n, wall[r], name[r],

@@ -1,8 +1,7 @@
-/// @file tests/models.hpp
-/// @brief Chains with known answers, shared by the suites.
-///
-/// Every model here is one whose first-exit quantities can be written down, so
-/// the tests compare against arithmetic rather than against a previous run.
+// chains with known answers, shared by the suites.
+//
+// Every model here is one whose first-exit quantities can be written down, so
+// the tests compare against arithmetic rather than against a previous run
 #pragma once
 
 #include <cmath>
@@ -12,29 +11,25 @@ namespace fixtures {
 
 using namespace subsweep;
 
-/// @brief Pure birth at rate `lambda`: x goes to x+1 and never back.
-///
-/// Every state has one exit, so a subnetwork of k consecutive states is
-/// traversed end to end and its expected exit time from the lowest is exactly
-/// k / lambda.
+// pure birth at rate `lambda`: x goes to x+1 and never back.
+//
+// Every state has one exit, so a subnetwork of k consecutive states is
+// traversed end to end and its expected exit time from the lowest is exactly
+// k / lambda
 inline auto pure_birth(real lambda) {
-    return [lambda](const counts &x, auto visit) { visit(counts{x[0] + 1}, lambda); };
+    return reaction_network{{reaction{{1}, [lambda](const counts &) { return lambda; }}}};
 }
 
-/// @brief Birth at `up`, death at `down` per unit, on the non-negative integers.
-///
-/// Reversible with pi_i proportional to (up/down)^i / i!, which makes it the
-/// model for the symmetrized factorizations.
+// birth at `up`, death at `down` per unit, on the non-negative integers.
+//
+// Reversible with pi_i proportional to (up/down)^i / i!, which makes it the
+// model for the symmetrized factorizations
 inline auto birth_death(real up, real down) {
-    return [up, down](const counts &x, auto visit) {
-        visit(counts{x[0] + 1}, up);
-        if (x[0] > 0) {
-            visit(counts{x[0] - 1}, down * static_cast<real>(x[0]));
-        }
-    };
+    return reaction_network{{reaction{{1}, [up](const counts &) { return up; }},
+                             reaction{{-1}, [down](const counts &x) { return down * x[0]; }}}};
 }
 
-/// pi(x) for `birth_death`, unnormalized.
+// pi(x) for `birth_death`, unnormalized
 inline real birth_death_measure(const counts &x, real up, real down) {
     real weight = 1.0;
     for (int i = 1; i <= x[0]; ++i) {
@@ -43,33 +38,68 @@ inline real birth_death_measure(const counts &x, real up, real down) {
     return weight;
 }
 
-/// @brief A random walk on the integers, biased by `drift`.
-///
-/// Symmetric when `drift` is zero, in which case the expected exit time from
-/// {-r, ..., r} started at the origin is r^2 divided by the step rate.
-inline auto random_walk(real drift) {
-    return [drift](const counts &x, auto visit) {
-        visit(counts{x[0] + 1}, 1.0 + drift);
-        visit(counts{x[0] - 1}, 1.0);
-    };
-}
+// a random walk on the integers, biased by `drift`.
+//
+// Symmetric when `drift` is zero, in which case the expected exit time from
+// {-r, ..., r} started at the origin is r^2 divided by the step rate
+//
+// Its states can be negative, so it is not a reaction network. It supplies
+// the rate oracle directly: x steps up at rate 1 + drift and down at rate 1
+struct random_walk {
+    real drift;
 
-/// @brief Two species binding: S + E -> C -> S + E, and C -> P + E.
-///
-/// Small enough to reconstruct exactly and non-reversible, so it exercises the
-/// behavior the birth-death models do not.
+    [[nodiscard]] array<std::pair<counts, real>> transitions(const counts &x) const {
+        return {{counts{x[0] + 1}, 1.0 + drift}, {counts{x[0] - 1}, 1.0}};
+    }
+
+    [[nodiscard]] array<std::pair<idx, real>> incoming(const counts &x,
+                                                       const subnetwork<counts> &D) const {
+        array<std::pair<idx, real>> result;
+        if (const auto j = D.find(counts{x[0] - 1})) {
+            result.push_back({*j, 1.0 + drift});
+        }
+        if (const auto j = D.find(counts{x[0] + 1})) {
+            result.push_back({*j, 1.0});
+        }
+        return result;
+    }
+
+    [[nodiscard]] array<std::pair<idx, real>> outgoing(const counts &x,
+                                                       const subnetwork<counts> &D) const {
+        array<std::pair<idx, real>> result;
+        for (const auto &[y, rate] : transitions(x)) {
+            if (const auto j = D.find(y)) {
+                result.push_back({*j, rate});
+            }
+        }
+        return result;
+    }
+
+    [[nodiscard]] real total_rate(const counts &) const { return 2.0 + drift; }
+
+    [[nodiscard]] counts sample_exit(const counts &x, const subnetwork<counts> &D,
+                                     num::rng &random) const {
+        array<counts> boundary;
+        array<real> weight;
+        for (const auto &[y, rate] : transitions(x)) {
+            if (!D.find(y)) {
+                boundary.push_back(y);
+                weight.push_back(rate);
+            }
+        }
+        return boundary[num::sample_categorical(view<const real>(weight), random)];
+    }
+};
+
+// two species binding: S + E -> C -> S + E, and C -> P + E.
+//
+// Small enough to reconstruct exactly and non-reversible, so it exercises the
+// behavior the birth-death models do not
 inline auto michaelis_menten(real bind, real unbind, real catalyse) {
-    return reaction_rates({{-1, -1, 1, 0}, {1, 1, -1, 0}, {0, 1, -1, 1}},
-                          [bind, unbind, catalyse](const counts &x, idx r) -> real {
-                              switch (r) {
-                              case 0:
-                                  return bind * static_cast<real>(x[0]) * static_cast<real>(x[1]);
-                              case 1:
-                                  return unbind * static_cast<real>(x[2]);
-                              default:
-                                  return catalyse * static_cast<real>(x[2]);
-                              }
-                          });
+    return reaction_network{
+        {reaction{{-1, -1, 1, 0}, [bind](const counts &x) { return bind * x[0] * x[1]; }},
+         reaction{{1, 1, -1, 0}, [unbind](const counts &x) { return unbind * x[2]; }},
+         reaction{{0, 1, -1, 1}, [catalyse](const counts &x) { return catalyse * x[2]; }}}};
 }
 
 } // namespace fixtures

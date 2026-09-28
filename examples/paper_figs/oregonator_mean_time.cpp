@@ -1,8 +1,7 @@
-// Ordered subsweep versus SSA on the Oregonator: ensemble means of the
-// three species through the final time, with 95% bands.
+// ordered subsweep versus SSA on the Oregonator: ensemble means of the
+// three species through the final time, with 95% bands
 #include "paper_figs/common/models.hpp"
 #include "paper_figs/common/ordered_sweeps.hpp"
-#include "paper_figs/common/rate_matrix.hpp"
 #include "paper_figs/common/ssa.hpp"
 #include "paper_figs/common/summary.hpp"
 #include <fstream>
@@ -13,31 +12,29 @@ using namespace subsweep::examples;
 
 namespace {
 
-array<trajectory<state>> simulate_ordered(const reaction_problem &model, idx walkers,
-                                          real final_time, const sweep_settings &settings) {
-    const auto rates = reaction_rate_matrix(model);
-    auto compute_Z = [](const auto &D) {
-        array<idx> levels;
-        for (const state &x : D.states()) {
-            levels.push_back(oregonator_level(x));
-        }
-        return num::lu(D.matrix(), num::blocks(levels));
+// the block regime, from the levels the Oregonator network carries
+array<trajectory<state>> simulate_ordered(const reaction_network<level_function> &rates,
+                                          idx walkers, real final_time,
+                                          const sweep_settings &settings) {
+    auto compute_Z = [](const auto &D, auto previous) {
+        return num::lu(D.matrix(), num::blocks(D.levels()), previous, D.changed());
     };
-    return run_ordered_sweeps(rates, model.initial, walkers, final_time, settings, compute_Z, 42);
+    return run_ordered_sweeps(rates, oregonator_initial, walkers, final_time, settings, compute_Z,
+                              42);
 }
 
-array<trajectory<state>> simulate_ssa_ensemble(const reaction_problem &model, idx walkers,
-                                               real final_time, idx event_limit) {
-    const auto rates = reaction_rate_matrix(model);
+array<trajectory<state>> simulate_ssa_ensemble(const reaction_network<level_function> &rates,
+                                               idx walkers, real final_time, idx event_limit) {
     array<trajectory<state>> trajectories(walkers);
 #pragma omp parallel for schedule(dynamic)
     for (int walker = 0; walker < static_cast<int>(walkers); ++walker) {
         trajectories[walker] =
-            simulate_ssa(rates, model.initial, final_time, 42 + walker, event_limit);
+            simulate_ssa(rates, oregonator_initial, final_time, 42 + walker, event_limit);
     }
     return trajectories;
 }
 
+// the exits of subsweep trajectories, or the reaction events of SSA ones
 idx count_transitions(const array<trajectory<state>> &trajectories) {
     idx total = 0;
     for (const auto &trajectory : trajectories) {
@@ -89,18 +86,15 @@ void plot_species_means(const array<trajectory<state>> &sweep_trajectories,
 int main() {
     constexpr idx walkers = 100, ssa_walkers = 200, samples = 601;
     constexpr real final_time = 1.5;
-    const reaction_problem model = oregonator();
-    const sweep_settings settings{.capacity = 120, .sweep_limit = 600000};
+    auto rates = oregonator();
+    sweep_settings settings{.capacity = 120, .sweep_limit = 600000};
 
-    const auto sweep_trajectories = simulate_ordered(model, walkers, final_time, settings);
-    const auto ssa_trajectories =
-        simulate_ssa_ensemble(model, ssa_walkers, final_time, settings.sweep_limit);
+    auto sweep_trajectories = simulate_ordered(rates, walkers, final_time, settings);
+    auto ssa_trajectories =
+        simulate_ssa_ensemble(rates, ssa_walkers, final_time, settings.sweep_limit);
 
-    idx ssa_event_count = 0;
-    for (const auto &trajectory : ssa_trajectories) {
-        ssa_event_count += ssa_events(trajectory, final_time);
-    }
-    const idx sweep_exits = count_transitions(sweep_trajectories);
+    idx ssa_event_count = count_transitions(ssa_trajectories);
+    idx sweep_exits = count_transitions(sweep_trajectories);
     plot_species_means(sweep_trajectories, ssa_trajectories, final_time, samples);
     std::cout << "Oregonator: subsweep exits=" << sweep_exits
               << ", SSA reaction events=" << ssa_event_count

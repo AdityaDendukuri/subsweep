@@ -1,4 +1,4 @@
-// Sample X_{tau-} by walking through triangular M-matrix factors.
+// sample X_{tau-} by walking through triangular M-matrix factors
 #pragma once
 
 #include "linear/factorization/cholesky.hpp"
@@ -14,7 +14,7 @@ namespace subsweep {
 namespace detail {
 
 inline real nonnegative(real value, real scale) {
-    const real tolerance = 1e-12 * std::max(real{1.0}, scale);
+    real tolerance = 1e-12 * std::max(real{1.0}, scale);
     if (value < -tolerance) {
         throw std::invalid_argument(
             "factor sampling requires nonpositive off-diagonal factor entries");
@@ -41,7 +41,7 @@ template <typename RNG>
         if (remaining == 0) {
             break;
         }
-        const real probability = std::clamp(weights[k] / remaining_weight, real{0.0}, real{1.0});
+        real probability = std::clamp(weights[k] / remaining_weight, real{0.0}, real{1.0});
         count[k] = std::binomial_distribution<idx>(remaining, probability)(random);
         remaining -= count[k];
         remaining_weight -= weights[k];
@@ -55,7 +55,7 @@ template <typename RNG>
 
 } // namespace detail
 
-/// Exact draws of the pre-exit state X_{tau-} from triangular factors of R.
+// exact draws of the pre-exit state X_{tau-} from triangular factors of R
 class pre_exit_walk {
   public:
     pre_exit_walk(const num::no_pivot_lu &LU, view<const real> w) : n_(LU.size()) {
@@ -84,14 +84,14 @@ class pre_exit_walk {
 
         idx j = i;
         while (true) {
-            const idx choice = upper_draw_[j](random);
+            idx choice = upper_draw_[j](random);
             if (choice == 0) {
                 break;
             }
             j += choice;
         }
         while (true) {
-            const idx choice = lower_draw_[j](random);
+            idx choice = lower_draw_[j](random);
             if (choice == j) {
                 return j;
             }
@@ -99,7 +99,7 @@ class pre_exit_walk {
         }
     }
 
-    /// Draw many exchangeable walkers and return their pre-exit counts.
+    // draw many exchangeable walkers and return their pre-exit counts
     template <typename RNG>
     [[nodiscard]] array<idx> sample(idx i, idx walkers, RNG &random) const {
         if (i >= n_) {
@@ -112,7 +112,7 @@ class pre_exit_walk {
             if (at_state[j] == 0) {
                 continue;
             }
-            const array<idx> count = detail::multinomial(at_state[j], upper_weights_[j], random);
+            array<idx> count = detail::multinomial(at_state[j], upper_weights_[j], random);
             turning[j] += count[0];
             for (idx choice = 1; choice < count.size(); ++choice) {
                 at_state[j + choice] += count[choice];
@@ -124,7 +124,7 @@ class pre_exit_walk {
             if (at_state[j] == 0) {
                 continue;
             }
-            const array<idx> count = detail::multinomial(at_state[j], lower_weights_[j], random);
+            array<idx> count = detail::multinomial(at_state[j], lower_weights_[j], random);
             for (idx k = 0; k < j; ++k) {
                 at_state[k] += count[k];
             }
@@ -136,7 +136,7 @@ class pre_exit_walk {
   private:
     template <typename Upper, typename Lower>
     void initialize(view<const real> w, Upper U, Lower L) {
-        // z = U 1 = L^{-1} w.
+        // z = U 1 = L^{-1} w
         num::vec z(n_, 0.0);
         for (idx j = 0; j < n_; ++j) {
             for (idx k = j; k < n_; ++k) {
@@ -147,12 +147,12 @@ class pre_exit_walk {
         upper_weights_.reserve(n_);
         lower_weights_.reserve(n_);
         for (idx j = 0; j < n_; ++j) {
-            const real U_jj = U(j, j);
+            real U_jj = U(j, j);
             if (!(U_jj > 0.0) || !(L(j, j) > 0.0)) {
                 throw std::invalid_argument("factor sampling requires positive pivots");
             }
 
-            // Stop at j with weight z_j, or move upward to k with weight -U_jk.
+            // stop at j with weight z_j, or move upward to k with weight -U_jk
             num::vec upper(n_ - j, 0.0);
             upper[0] = detail::nonnegative(z[j], U_jj);
             for (idx k = j + 1; k < n_; ++k) {
@@ -160,16 +160,16 @@ class pre_exit_walk {
             }
             upper_weights_.push_back(std::move(upper));
 
-            // Return j with weight w_j, or move downward to k with weight -L_jk z_k.
+            // return j with weight w_j, or move downward to k with weight -L_jk z_k
             num::vec lower(j + 1, 0.0);
             if (z[j] > 0.0) {
-                const real scale = std::abs(L(j, j) * z[j]);
+                real scale = std::abs(L(j, j) * z[j]);
                 for (idx k = 0; k < j; ++k) {
                     lower[k] = detail::nonnegative(-L(j, k) * z[k], scale);
                 }
                 lower[j] = detail::nonnegative(w[j], scale);
             } else {
-                // This index cannot terminate the upper walk.
+                // this index cannot terminate the upper walk
                 lower[j] = 1.0;
             }
             lower_weights_.push_back(std::move(lower));

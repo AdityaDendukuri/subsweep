@@ -1,8 +1,9 @@
-// Ensemble means with 95% bands on a time grid, for trajectories of
-// molecule counts, and the plot helpers the figures share.
+// ensemble means with 95% bands on a time grid, for trajectories of
+// molecule counts, and the plot helpers the figures share
 #pragma once
 
-#include "paper_figs/common/rate_matrix.hpp"
+#include "paper_figs/common/models.hpp"
+#include "subsweep/subsweep.hpp"
 #include "plot/plot.hpp"
 #include <algorithm>
 #include <cmath>
@@ -15,9 +16,9 @@ struct trajectory_summary {
     array<real> mean, lower, upper, standard_error;
 };
 
-// The mean of component `component` over trajectories [first, last) at `times`.
-template <typename Trajectories>
-trajectory_summary summarize(const Trajectories &trajectories, const array<real> &times,
+// the mean of component `component` over trajectories [first, last) at `times`
+inline trajectory_summary summarize(const array<trajectory<state>> &trajectories,
+                                    const array<real> &times,
                              idx component, idx first = 0, idx last = static_cast<idx>(-1)) {
     last = std::min(last, static_cast<idx>(trajectories.size()));
     trajectory_summary result{array<real>(times.size()), array<real>(times.size()),
@@ -66,7 +67,7 @@ inline real relative_rmse(const array<real> &estimate, const array<real> &refere
     return std::sqrt(error / std::max(scale, 1.0));
 }
 
-// RMS of the mean differences in units of their combined standard error.
+// RMS of the mean differences in units of their combined standard error
 inline real standardized_rms(const trajectory_summary &left, const trajectory_summary &right) {
     real square_sum = 0.0;
     idx count = 0;
@@ -80,10 +81,10 @@ inline real standardized_rms(const trajectory_summary &left, const trajectory_su
     return std::sqrt(square_sum / static_cast<real>(count));
 }
 
-// One phase-plane panel of (u, v) trajectories with the start and basin markers.
-template <typename Trajectories>
-void phase_panel(const Trajectories &trajectories, idx count, const char *label, const char *color,
-                 const state &start, real u_basin, real v_basin, real plot_max, const char *title) {
+// one phase-plane panel of (u, v) trajectories with the start and basin markers
+inline void phase_panel(const array<trajectory<state>> &trajectories, idx count,
+                        const char *label, const char *color, const state &start, real u_basin,
+                        real v_basin, real plot_max, const char *title) {
     for (idx i = 0; i < count && i < trajectories.size(); ++i) {
         array<real> u, v;
         for (const auto &x : trajectories[i].states) {

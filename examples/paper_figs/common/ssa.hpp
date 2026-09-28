@@ -1,30 +1,31 @@
-// Direct jump-and-hold simulation used as the paper's reference method.
+// direct jump-and-hold simulation used as the paper's reference method
 #pragma once
 
+#include "paper_figs/common/models.hpp"
 #include "subsweep/ordered.hpp"
 #include <limits>
 #include <random>
 
 namespace subsweep::examples {
 
-template <typename Rates, typename State>
-[[nodiscard]] trajectory<State> simulate_ssa(const Rates &rates, const State &initial,
+template <typename Rates>
+[[nodiscard]] trajectory<state> simulate_ssa(const Rates &rates, const state &initial,
                                              real final_time, unsigned seed,
                                              idx event_limit = std::numeric_limits<idx>::max()) {
     num::rng random(seed);
-    trajectory<State> result{{0.0}, {initial}};
-    State current = initial;
+    trajectory<state> result{{0.0}, {initial}};
+    state current = initial;
     real time = 0.0;
 
     while (time < final_time && result.sweeps() < event_limit) {
-        array<State> destinations;
+        array<state> destinations;
         array<real> jump_rates;
         real total_rate = 0.0;
-        rates(current, [&](State destination, real rate) {
+        for (auto &[destination, rate] : rates.transitions(current)) {
             destinations.push_back(std::move(destination));
             jump_rates.push_back(rate);
             total_rate += rate;
-        });
+        }
         if (!(total_rate > 0.0)) {
             break;
         }
@@ -45,11 +46,6 @@ template <typename Rates, typename State>
         result.states.push_back(current);
     }
     return result;
-}
-
-template <typename State>
-[[nodiscard]] idx ssa_events(const trajectory<State> &result, real) {
-    return result.sweeps();
 }
 
 } // namespace subsweep::examples

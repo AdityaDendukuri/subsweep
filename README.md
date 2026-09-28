@@ -1,117 +1,127 @@
 # subsweep
 
 `subsweep` implements ordered and unordered subnetwork sweeping for locally finite
-continuous-time Markov chains. The user supplies the chain, the finite subnetworks, and the
-linear algebra used on each subnetwork.
+continuous-time Markov chains. The user supplies the chain, the choice of each subnetwork, and
+the factorization of its truncated rate matrix.
 
 ## Chain
 
-A chain must provide the transitions out of one state.
+A chain is a rate oracle. When a state x enters the subnetwork D, the oracle supplies x's
+column, row, and diagonal of R. It never enumerates the states outside D. It only draws one of
+them when a walker leaves D.
+
+- `rates.incoming(x, D)` returns the transitions from D into x, as pairs (j, rate) with j the
+  slot of the source in D.
+- `rates.outgoing(x, D)` returns the transitions from x into D, as pairs (j, rate).
+- `rates.total_rate(x)` is the rate of leaving x, to any state. It is the diagonal entry R_xx.
+- `rates.sample_exit(x, D, random)` draws a state outside D that x jumps to, with probability
+  proportional to its rate.
+
+An oracle may provide `rates.level(x)`, a level that every transition changes by at most one.
+R is then block tridiagonal in level order, and D checks the promise as states enter. An oracle
+may also provide `rates.transitions(x)`, every transition out of x as pairs (y, rate). The
+unordered sweep and `enumerate_states` need it.
+
+A reaction network is a rate oracle that lists its transitions. It is a list of reactions, each a change and its rate, and
+an optional level. A reaction moves x to x + change, and the reactions into x come from
+x - change.
 
 ```cpp
-auto rates = [](const state &x, auto add_transition) {
-    add_transition(state{x[0] + 1}, 2.0);
-    if (x[0] > 0) {
-        add_transition(state{x[0] - 1}, 0.5 * x[0]);
-    }
-};
+auto rates = reaction_network{
+    {reaction{{1}, [](const state &) { return 2.0; }},
+     reaction{{-1}, [](const state &x) { return 0.5 * x[0]; }}},
+    [](const state &x) { return x[0]; }};  // the level, optional
 ```
 
-If generating every exterior destination is expensive, the chain may also provide the total
-rate and the rates between states already in `D`.
+## Subnetwork
+
+`choose_D(entrances, D, u)` returns the states of the next subnetwork. Each entrance is a
+`std::pair` of a state and its weight. `D` is the last subnetwork and `u` holds the occupation
+times of its entrances. Both are null before the first sweep.
 
 ```cpp
-struct rates {
-    void operator()(const state &x, auto add_transition) const;
-    real total_rate(const state &x) const;
-    void internal_rates(const state &x, view<const state> D, auto add_transition) const;
-};
-
-static_assert(rate_matrix_source<rates, state>);
-```
-
-`operator()` is still used when an exit destination is needed. `total_rate` and
-`internal_rates` let `make_subnetwork` assemble the truncated rate matrix without enumerating
-the exterior.
-
-## Subnetwork and linear algebra
-
-Both sweep methods receive two user callbacks. `choose_D` constructs the next finite subnetwork
-from its entrance states, and `compute_Z` represents `Z = R^{-1}` by factoring its truncated
-rate matrix.
-
-```cpp
-auto choose_D = [&](const array<weighted_state<state>> &entrances) {
+auto choose_D = [&](const auto &entrances, const auto *D, const auto *u) {
     array<state> seeds;
-    for (const auto &entrance : entrances) {
-        seeds.push_back(entrance.state);
+    for (const auto &[x, weight] : entrances) {
+        seeds.push_back(x);
     }
-    return make_subnetwork(rates, enumerate_states(rates, seeds, 2));
+    return enumerate_states(rates, seeds, 2);
 };
 ```
 
-Choose the factorization that matches the subnetwork. This example selects the sparse regime.
+`update_subnetwork(D, next, rates)` makes the states of D exactly `next`. It removes the
+leaving states first, which leaves their slots empty. The entering states then fill the empty
+slots in order, and any left over take new slots at the end. Finally the states past the new
+size move into the slots that are still empty. A retained state keeps its slot and its entries
+of R whenever it can. `D.changed()` lists the slots whose state changed in the last update, and
+the factorization uses it to reuse the last factor. The sweeps call `update_subnetwork`
+themselves. `make_subnetwork(rates, states)` builds a fresh D.
+
+## Factorization
+
+`compute_Z(D, previous)` represents Z = R^{-1}. `previous` is the last factor, or null.
 
 ```cpp
-auto compute_Z = [](const auto &D) {
-    return num::lu(D.matrix(), num::sparse);
+auto compute_Z = [](const auto &D, auto previous) {
+    return num::lu(D.matrix(), num::no_pivot, previous, D.changed());
 };
 ```
 
-The other regimes use `num::no_pivot` for an unstructured dense matrix or
-`num::blocks(levels)` for a block-tridiagonal matrix, where the user supplies one level for each
-state in `D`.
+The structure selects the regime.
 
-`enumerate_states` is optional. A model with its own exploration procedure can return
-`subnetwork(states, R)` directly from `choose_D`.
+- `num::no_pivot` suits a small unstructured D. The last factorization is corrected by Woodbury
+  while at most three slots differ from it.
+- `num::blocks(D.levels())` suits narrow graph levels, when the chain has levels. The unchanged
+  block prefix is kept.
+- `num::sparse` suits a large unstructured D. It is called as `num::lu(D.matrix(), num::sparse)`
+  and factors every sweep.
 
 ## Ordered sweeping
 
-Ordered sweeping retains each trajectory separately.
-
 ```cpp
-auto trajectories = ordered_subsweep(rates, initial, walkers, final_time,
-                                     choose_D, compute_Z);
+auto trajectories = ordered_subsweep(rates, initial, walkers, final_time, choose_D, compute_Z);
 ```
+
+Each sweep advances time by its conditional expected duration.
 
 ## Unordered sweeping
 
-Unordered sweeping propagates an entrance distribution. The user supplies one additional
-callback that sparsifies the exit distribution for the next sweep.
-
 ```cpp
-table<state, real> sparsify(const table<state, real> &exit_distribution,
-                            num::rng &random);
-
-auto sequence = unordered_subsweep(rates, initial, sweeps,
-                                   choose_D, compute_Z, sparsify);
+auto sequence = unordered_subsweep(rates, initial, sweeps, choose_D, compute_Z, sparsify);
+auto density = reconstruct_density(sequence, num::talbot_contour(time, 24));
 ```
 
-Density reconstruction also accepts a user-selected inverse-Laplace contour. The library passes
-the contour an `accumulate_node` callback, which the contour calls with each complex shift and
-quadrature weight.
-
-```cpp
-auto contour = [](real time, auto accumulate_node) {
-    num::inverse_laplace_accumulate(time, 14, std::move(accumulate_node));
-};
-
-auto density = reconstruct_density(sequence, time, contour);
-```
+`sparsify(q, random)` returns the next entrance measure from the exit distribution `q`.
+The density at `time` comes from the nodes of an inverse-Laplace contour, and any contour
+works. `num::talbot_contour(time, modes)` gives the Weideman–Talbot contour.
 
 ## Examples
 
 - `examples/oregonator_trajectory.cpp` writes one ordered trajectory loop explicitly.
 - `examples/oregonator_ordered.cpp` runs several ordered trajectories through shared sweeps.
 - `examples/oregonator_unordered.cpp` propagates an unordered particle representation.
-- `examples/paper_figs/` contains manuscript-specific experiments and plotting code.
+- `examples/grid_drift.cpp` writes a chain directly as a rate oracle, with levels, and checks
+  ordered subsweep against SSA.
+- `examples/paper_figs/` contains the manuscript experiments.
 
 ## Build
 
+`numerics` supplies the linear algebra. It comes with the repository as the `ext/numerics`
+submodule.
+
 ```bash
+git clone --recursive https://github.com/AdityaDendukuri/markov_chain_subsweeping.git
+cd markov_chain_subsweeping
 cmake -S . -B build -DSUBSWEEP_BUILD_EXAMPLES=ON
 cmake --build build
 ctest --test-dir build
 ```
 
-Add `-DSUBSWEEP_BUILD_PAPER_FIGS=ON` to build the manuscript programs.
+In an existing clone, `git submodule update --init` fetches `numerics`. To build against
+another `numerics` checkout, pass `-DSUBSWEEP_NUMERICS_DIR=/path/to/numerics`.
+
+A C++20 compiler is the only requirement. BLAS, LAPACK, OpenMP, and SuiteSparse (KLU and
+UMFPACK, for the sparse regime) are used when they are found.
+
+Add `-DSUBSWEEP_BUILD_PAPER_FIGS=ON` for the manuscript programs. The Laplacian programs read
+their inputs as JSON, and `numerics` downloads `nlohmann_json` for them at configure time.

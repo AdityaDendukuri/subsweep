@@ -1,46 +1,33 @@
-// Three toggle-switch experiments from the paper: trajectory comparison,
-// shared entrances, and physical time reached under a fixed event budget.
+// three toggle-switch experiments from the paper: trajectory comparison,
+// shared entrances, and physical time reached under a fixed event budget
 #include "paper_figs/common/models.hpp"
 #include "paper_figs/common/ordered_sweeps.hpp"
-#include "paper_figs/common/rate_matrix.hpp"
 #include "paper_figs/common/ssa.hpp"
 #include "paper_figs/common/summary.hpp"
-#include "subsweep/subsweep.hpp"
 #include <iostream>
 
 using namespace subsweep;
 using namespace subsweep::examples;
 
-// The level for the block regime: the U count.
-struct by_u_count {
-    idx operator()(const state &x) const { return static_cast<idx>(x[0]); }
-};
-
-struct ordered_ensemble {
-    array<trajectory<state>> trajectories;
-    real mean_distinct_entrances;
-};
-
-ordered_ensemble run_ordered_ensemble(const reaction_problem &model, idx walkers,
-                                      const sweep_settings &settings, real final_time,
-                                      unsigned seed) {
-    const auto rates = reaction_rate_matrix(model);
-    auto compute_Z = [](const auto &D) {
-        array<idx> levels;
-        for (const state &x : D.states()) {
-            levels.push_back(by_u_count{}(x));
-        }
-        return num::lu(D.matrix(), num::blocks(levels));
+// the block regime, from the U count the toggle-switch network carries as its level
+array<trajectory<state>> run_ordered_ensemble(const reaction_network<level_function> &rates,
+                                              const state &initial, idx walkers,
+                                              const sweep_settings &settings, real final_time,
+                                              unsigned seed) {
+    auto compute_Z = [](const auto &D, auto previous) {
+        return num::lu(D.matrix(), num::blocks(D.levels()), previous, D.changed());
     };
-    auto trajectories =
-        run_ordered_sweeps(rates, model.initial, walkers, final_time, settings, compute_Z, seed);
+    return run_ordered_sweeps(rates, initial, walkers, final_time, settings, compute_Z, seed);
+}
 
+// the mean number of distinct current states per sweep
+real mean_distinct_entrances(const array<trajectory<state>> &trajectories) {
     idx total_distinct = 0, sweep_count = 0, most_sweeps = 0;
     for (const auto &trajectory : trajectories) {
         most_sweeps = std::max(most_sweeps, trajectory.sweeps());
     }
     for (idx sweep = 0; sweep < most_sweeps; ++sweep) {
-        key_set<state> current_states;
+        unordered_set<state> current_states;
         for (const auto &trajectory : trajectories) {
             if (sweep < trajectory.sweeps()) {
                 current_states.insert(trajectory.states[sweep]);
@@ -51,8 +38,7 @@ ordered_ensemble run_ordered_ensemble(const reaction_problem &model, idx walkers
             ++sweep_count;
         }
     }
-    return {std::move(trajectories),
-            static_cast<real>(total_distinct) / static_cast<real>(std::max<idx>(sweep_count, 1))};
+    return static_cast<real>(total_distinct) / static_cast<real>(std::max<idx>(sweep_count, 1));
 }
 
 namespace {
@@ -60,20 +46,18 @@ namespace {
 constexpr real final_time = 500.0;
 constexpr int basin = 30; // V count that counts as having left the U basin
 
-array<trajectory<state>> simulate_ssa_ensemble(const reaction_problem &model, idx walkers,
+array<trajectory<state>> simulate_ssa_ensemble(const reaction_network<level_function> &rates,
+                                               const state &initial, idx walkers,
                                                unsigned first_seed, idx events = 10000000) {
-    const auto rates = reaction_rate_matrix(model);
     array<trajectory<state>> result;
     for (idx walker = 0; walker < walkers; ++walker) {
-        result.push_back(
-            simulate_ssa(rates, model.initial, final_time, first_seed + walker, events));
+        result.push_back(simulate_ssa(rates, initial, final_time, first_seed + walker, events));
     }
     return result;
 }
 
-// The physical time the trajectories of an ensemble have reached, on average.
-template <typename Trajectories>
-real mean_time_reached(const Trajectories &trajectories) {
+// the physical time the trajectories of an ensemble have reached, on average
+real mean_time_reached(const array<trajectory<state>> &trajectories) {
     real total = 0.0;
     for (const auto &trajectory : trajectories) {
         total += trajectory.times.back() / static_cast<real>(trajectories.size());
@@ -81,22 +65,22 @@ real mean_time_reached(const Trajectories &trajectories) {
     return total;
 }
 
-// How many trajectories left the U basin, and what they cost.
-template <typename Trajectories>
-idx escaped(const Trajectories &trajectories) {
+// how many trajectories left the U basin, and what they cost
+idx escaped(const array<trajectory<state>> &trajectories) {
     idx count = 0;
     for (const auto &trajectory : trajectories) {
         int highest = 0;
         for (const state &x : trajectory.states) {
             highest = std::max(highest, x[1]);
         }
-        count += highest >= basin ? 1 : 0;
+        if (highest >= basin) {
+            ++count;
+        }
     }
     return count;
 }
 
-template <typename Trajectories>
-idx transitions(const Trajectories &trajectories) {
+idx transitions(const array<trajectory<state>> &trajectories) {
     idx total = 0;
     for (const auto &trajectory : trajectories) {
         total += trajectory.states.size() - 1;
@@ -107,30 +91,34 @@ idx transitions(const Trajectories &trajectories) {
 idx reaction_events(const array<trajectory<state>> &trajectories) {
     idx total = 0;
     for (const auto &trajectory : trajectories) {
-        total += ssa_events(trajectory, final_time);
+        total += trajectory.sweeps();
     }
     return total;
 }
 
-void plot_trajectory_comparison(const reaction_problem &high, const reaction_problem &low,
+// the high barrier at s = 0.20 from (17, 1), and the low barrier at s = 0.08 from (7, 1)
+const state high_initial{17, 1}, low_initial{7, 1};
+
+void plot_trajectory_comparison(const reaction_network<level_function> &high,
+                                const reaction_network<level_function> &low,
                                 const sweep_settings &coarse, const sweep_settings &fine) {
     constexpr idx walkers = 50;
-    const auto high_ssa = simulate_ssa_ensemble(high, walkers, 1);
-    const auto high_sweep = run_ordered_ensemble(high, walkers, coarse, final_time, 8).trajectories;
-    const auto low_ssa = simulate_ssa_ensemble(low, walkers, 10);
-    const auto low_sweep = run_ordered_ensemble(low, walkers, fine, final_time, 42).trajectories;
+    auto high_ssa = simulate_ssa_ensemble(high, high_initial, walkers, 1);
+    auto high_sweep = run_ordered_ensemble(high, high_initial, walkers, coarse, final_time, 8);
+    auto low_ssa = simulate_ssa_ensemble(low, low_initial, walkers, 10);
+    auto low_sweep = run_ordered_ensemble(low, low_initial, walkers, fine, final_time, 42);
 
     num::plt::subplot(2, 2);
-    phase_panel(high_ssa, walkers, "SSA trajectories", "#e67e22", high.initial, 76.0, 83.0, 105.0,
+    phase_panel(high_ssa, walkers, "SSA trajectories", "#e67e22", high_initial, 76.0, 83.0, 105.0,
                 "High barrier (s=0.20): SSA");
     num::plt::next();
-    phase_panel(high_sweep, walkers, "Ordered subsweep trajectories", "#2980b9", high.initial, 76.0,
+    phase_panel(high_sweep, walkers, "Ordered subsweep trajectories", "#2980b9", high_initial, 76.0,
                 83.0, 105.0, "High barrier (s=0.20): ordered subsweep");
     num::plt::next();
-    phase_panel(low_ssa, walkers, "SSA trajectories", "#e67e22", low.initial, 30.5, 33.5, 45.0,
+    phase_panel(low_ssa, walkers, "SSA trajectories", "#e67e22", low_initial, 30.5, 33.5, 45.0,
                 "Low barrier (s=0.08): SSA");
     num::plt::next();
-    phase_panel(low_sweep, walkers, "Ordered subsweep trajectories", "#2980b9", low.initial, 30.5,
+    phase_panel(low_sweep, walkers, "Ordered subsweep trajectories", "#2980b9", low_initial, 30.5,
                 33.5, 45.0, "Low barrier (s=0.08): ordered subsweep");
     num::plt::savefig("toggle_trajectories.png");
 
@@ -144,14 +132,15 @@ void plot_trajectory_comparison(const reaction_problem &high, const reaction_pro
               << " exits\n";
 }
 
-void plot_shared_entrances(const reaction_problem &model, const sweep_settings &base_settings) {
+void plot_shared_entrances(const reaction_network<level_function> &low,
+                           const sweep_settings &base_settings) {
     array<real> walkers, fractions;
     for (idx count : {10, 20, 50, 100, 250, 500, 1000}) {
         sweep_settings settings = base_settings;
         settings.capacity = std::max<idx>(300, count + 100);
         settings.sweep_limit = 15;
-        real distinct =
-            run_ordered_ensemble(model, count, settings, 15.0, 42).mean_distinct_entrances;
+        real distinct = mean_distinct_entrances(
+            run_ordered_ensemble(low, low_initial, count, settings, 15.0, 42));
         walkers.push_back(static_cast<real>(count));
         fractions.push_back(distinct / static_cast<real>(count));
         std::cout << "walkers " << count
@@ -169,20 +158,20 @@ void plot_shared_entrances(const reaction_problem &model, const sweep_settings &
     num::plt::savefig("toggle_sharing.png");
 }
 
-void plot_fixed_event_budget(const reaction_problem &model, const sweep_settings &base_settings) {
+void plot_fixed_event_budget(const reaction_network<level_function> &high,
+                             const sweep_settings &base_settings) {
     constexpr idx walkers = 50;
     constexpr idx budget = 300;
     sweep_settings capped = base_settings;
     capped.sweep_limit = budget;
-    const auto ssa_capped = simulate_ssa_ensemble(model, walkers, 1, budget);
-    const auto sweep_capped =
-        run_ordered_ensemble(model, walkers, capped, final_time, 8).trajectories;
+    auto ssa_capped = simulate_ssa_ensemble(high, high_initial, walkers, 1, budget);
+    auto sweep_capped = run_ordered_ensemble(high, high_initial, walkers, capped, final_time, 8);
 
     num::plt::subplot(1, 3);
-    phase_panel(ssa_capped, walkers, "SSA trajectories", "#e67e22", model.initial, 76.0, 83.0,
+    phase_panel(ssa_capped, walkers, "SSA trajectories", "#e67e22", high_initial, 76.0, 83.0,
                 105.0, "SSA after 300 reaction events");
     num::plt::next();
-    phase_panel(sweep_capped, walkers, "Ordered subsweep trajectories", "#2980b9", model.initial,
+    phase_panel(sweep_capped, walkers, "Ordered subsweep trajectories", "#2980b9", high_initial,
                 76.0, 83.0, 105.0, "Ordered subsweep after 300 exits");
     num::plt::next();
 
@@ -191,9 +180,10 @@ void plot_fixed_event_budget(const reaction_problem &model, const sweep_settings
         sweep_settings settings = base_settings;
         settings.sweep_limit = events;
         budgets.push_back(static_cast<real>(events));
-        ssa_reached.push_back(mean_time_reached(simulate_ssa_ensemble(model, walkers, 1, events)));
+        ssa_reached.push_back(
+            mean_time_reached(simulate_ssa_ensemble(high, high_initial, walkers, 1, events)));
         sweep_reached.push_back(mean_time_reached(
-            run_ordered_ensemble(model, walkers, settings, final_time, 8).trajectories));
+            run_ordered_ensemble(high, high_initial, walkers, settings, final_time, 8)));
     }
     num::plt::plot(budgets, ssa_reached, "SSA", "linespoints pt 5 lw 2 lc rgb '#e67e22'");
     num::plt::plot(budgets, sweep_reached, "Ordered subsweep",
@@ -214,7 +204,7 @@ void plot_fixed_event_budget(const reaction_problem &model, const sweep_settings
 } // namespace
 
 int main() {
-    const reaction_problem high = toggle_switch(0.20, {17, 1}), low = toggle_switch(0.08, {7, 1});
+    auto high = toggle_switch(0.20), low = toggle_switch(0.08);
     sweep_settings coarse{.capacity = 600};
     coarse.negligible_rate = 1e-12;
     coarse.sweep_limit = 100000;

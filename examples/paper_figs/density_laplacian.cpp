@@ -1,5 +1,5 @@
-// Unordered subsweep density on the Laplacian chain, compared with SSA and
-// ordered walkers through their committor expectations.
+// unordered subsweep density on the Laplacian chain, compared with SSA and
+// ordered walkers through their committor expectations
 #include "paper_figs/common/laplacian.hpp"
 #include <fstream>
 #include <iostream>
@@ -9,16 +9,15 @@ using namespace subsweep;
 using namespace subsweep::examples;
 
 int main(int argc, char **argv) {
-    const laplacian_problem problem = load_laplacian("laplacians/cs-medium.json");
-    const int subnetworks = argc > 1 ? std::stoi(argv[1]) : 64;
-    const idx capacity = argc > 2 ? std::stoul(argv[2]) : 4000;
-    const idx ordered_samples = argc > 3 ? std::stoul(argv[3]) : 1000;
+    laplacian_problem problem = load_laplacian("laplacians/cs-medium.json");
+    int subnetworks = argc > 1 ? std::stoi(argv[1]) : 64;
+    idx capacity = argc > 2 ? std::stoul(argv[2]) : 4000;
+    idx ordered_samples = argc > 3 ? std::stoul(argv[3]) : 1000;
     constexpr idx reference_samples = 5000, ordered_capacity = 60;
-    const num::vec grid = num::logspace(-12.0, -5.0, 29);
-    const array<real> times(grid.begin(), grid.end());
+    num::vec grid = num::logspace(-12.0, -5.0, 29);
+    array<real> times(grid.begin(), grid.end());
 
-    std::array<curves, committor_count> unordered;
-    std::array<curve_summary, committor_count> ordered, ssa;
+    std::array<curves, committor_count> unordered, ordered, ssa;
 #pragma omp parallel for schedule(dynamic)
     for (idx basin = 0; basin < committor_count; ++basin) {
         unordered[basin] =
@@ -34,14 +33,14 @@ int main(int argc, char **argv) {
     num::plt::subplot(1, committor_count);
     real ordered_worst = 0.0, unordered_worst = 0.0;
     for (idx basin = 0; basin < committor_count; ++basin) {
-        plot_curves(times, ssa[basin].mean, "lines dt 2 lw 0.8", false);
+        plot_curves(times, ssa[basin], "lines dt 2 lw 0.8", false);
         plot_curves(times, unordered[basin], "lines lw 2", true);
-        plot_curves(times, ordered[basin].mean, "points pt 13 ps 1.35", false);
+        plot_curves(times, ordered[basin], "points pt 13 ps 1.35", false);
         finish_panel(basin);
         ordered_worst =
-            std::max(ordered_worst, maximum_discrepancy(ordered[basin].mean, ssa[basin].mean));
+            std::max(ordered_worst, maximum_discrepancy(ordered[basin], ssa[basin]));
         unordered_worst =
-            std::max(unordered_worst, maximum_discrepancy(unordered[basin], ssa[basin].mean));
+            std::max(unordered_worst, maximum_discrepancy(unordered[basin], ssa[basin]));
     }
     num::plt::savefig("committor_comparison.png");
 

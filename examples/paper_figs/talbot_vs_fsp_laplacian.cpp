@@ -1,5 +1,5 @@
 // Talbot inversion of the resolvent against a Krylov reference on a random
-// Markov generator: error in the node count and in time, and the ranked density.
+// Markov generator: error in the node count and in time, and the ranked density
 #include <numerics.hpp>
 
 namespace {
@@ -11,12 +11,12 @@ num::vec reference(const num::mat &Q, const num::vec &p0, double t) {
 num::vec talbot(const num::hessenberg_resolvent_solver &solver, const num::vec &p0, double t,
                 num::idx nodes) {
     num::array<num::cplx> density(solver.size(), num::cplx(0.0, 0.0));
-    num::inverse_laplace_accumulate(t, nodes, [&](num::cplx shift, num::cplx weight) {
+    for (const auto &[shift, weight] : num::talbot_contour(t, nodes)) {
         auto solution = solver.solve(shift, p0);
         for (num::idx i = 0; i < density.size(); ++i) {
             density[i] += weight * solution[i];
         }
-    });
+    }
     num::vec p(solver.size(), 0.0);
     for (num::idx i = 0; i < p.size(); ++i) {
         p[i] = std::max(0.0, density[i].real());
@@ -45,7 +45,7 @@ void plot_error_by_node_count(const num::hessenberg_resolvent_solver &solver, co
                               const num::vec &exact) {
     num::array<double> nodes, error_inf, error_1;
     for (num::idx m : {4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32}) {
-        const num::vec p = talbot(solver, p0, 1.0, m);
+        num::vec p = talbot(solver, p0, 1.0, m);
         nodes.push_back(static_cast<double>(m));
         error_inf.push_back(max_error(p, exact));
         error_1.push_back(l1_error(p, exact));
@@ -62,10 +62,10 @@ void plot_error_by_node_count(const num::hessenberg_resolvent_solver &solver, co
 
 void plot_error_by_time(const num::mat &Q, const num::hessenberg_resolvent_solver &solver,
                         const num::vec &p0) {
-    const num::vec times = num::logspace(-2.0, 1.0, 25);
+    num::vec times = num::logspace(-2.0, 1.0, 25);
     num::array<double> error_8, error_14, error_24;
     for (double t : times) {
-        const num::vec exact = reference(Q, p0, t);
+        num::vec exact = reference(Q, p0, t);
         error_8.push_back(max_error(talbot(solver, p0, t, 8), exact));
         error_14.push_back(max_error(talbot(solver, p0, t, 14), exact));
         error_24.push_back(max_error(talbot(solver, p0, t, 24), exact));
@@ -87,7 +87,7 @@ void plot_ranked_density(const num::hessenberg_resolvent_solver &solver, const n
     std::iota(order.begin(), order.end(), 0);
     std::ranges::sort(order, [&](num::idx i, num::idx j) { return exact[i] > exact[j]; });
 
-    const num::vec p14 = talbot(solver, p0, 1.0, 14);
+    num::vec p14 = talbot(solver, p0, 1.0, 14);
     num::array<double> rank(exact.size()), exact_sorted(exact.size()), talbot_sorted(exact.size());
     for (num::idx k = 0; k < exact.size(); ++k) {
         rank[k] = static_cast<double>(k + 1);
@@ -108,11 +108,11 @@ void plot_ranked_density(const num::hessenberg_resolvent_solver &solver, const n
 int main() {
     constexpr num::idx n = 120;
     num::rng64 random(12345);
-    const num::mat Q = num::linear::dense_markov_generator(
+    num::mat Q = num::linear::dense_markov_generator(
         num::structures::erdos_renyi(n, 0.08, random, true, 0.5, 2.0), true);
-    const num::vec p0 = num::unit_vector(n, 0);
-    const num::hessenberg_resolvent_solver solver(Q);
-    const num::vec exact = reference(Q, p0, 1.0);
+    num::vec p0 = num::unit_vector(n, 0);
+    num::hessenberg_resolvent_solver solver(Q);
+    num::vec exact = reference(Q, p0, 1.0);
 
     num::plt::subplot(1, 3);
     plot_error_by_node_count(solver, p0, exact);

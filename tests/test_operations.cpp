@@ -1,5 +1,4 @@
-/// @file tests/test_operations.cpp
-/// @brief The equation-sized public operations used by user-written sweeps.
+// the equation-sized public operations used by user-written sweeps
 
 #include "check.hpp"
 #include "models.hpp"
@@ -32,7 +31,7 @@ void test_unordered_boundary_operation() {
     rho[*D.find(counts{0})] = 1.0;
 
     num::vec u = occupation_times(Z, rho);
-    table<counts, real> q = exit_distribution(pure_birth(2.0), D, u);
+    unordered_map<counts, real> q = exit_distribution(pure_birth(2.0), D, u);
     check::that(q.size() == 1 && q.contains(counts{3}), "unordered: one exterior state");
     check::close(q.at(counts{3}), 1.0, "unordered: boundary distribution has unit mass", 1e-12);
 

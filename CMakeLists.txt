@@ -21,7 +21,13 @@ target_include_directories(subsweep
 
 # Numerics supplies the linear algebra used by the subsweep algorithms.
 include(FetchContent)
-FetchContent_Declare(numerics SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../numerics")
+set(SUBSWEEP_NUMERICS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ext/numerics"
+    CACHE PATH "numerics source tree; the ext/numerics submodule by default")
+if(NOT EXISTS "${SUBSWEEP_NUMERICS_DIR}/CMakeLists.txt")
+  message(FATAL_ERROR "numerics was not found at ${SUBSWEEP_NUMERICS_DIR}. "
+                      "Run `git submodule update --init`, or set SUBSWEEP_NUMERICS_DIR.")
+endif()
+FetchContent_Declare(numerics SOURCE_DIR "${SUBSWEEP_NUMERICS_DIR}")
 FetchContent_MakeAvailable(numerics)
 target_link_libraries(subsweep INTERFACE numerics::numerics)
 
