@@ -1,7 +1,6 @@
 // one ordered Oregonator trajectory, written as an explicit sweep loop
 #include "common/oregonator.hpp"
 #include "plot/plot.hpp"
-#include "stochastic/categorical.hpp"
 #include <subsweep.hpp>
 
 using namespace subsweep;
@@ -40,9 +39,9 @@ int main() {
         // w = R 1 and Pr(X_{tau-}=j | X_0=i) = Z_i[j] w[j]
         num::vec w = exit_rates(D.matrix());
         num::vec p_pre_exit = pre_exit_law(Z_i, w);
-        idx j = num::sample_categorical(p_pre_exit, random);
+        idx j = sample_last_internal_state(p_pre_exit, random);
 
-        state next = rates.sample_exit(D.state(j), D, random);
+        state next = sample_exterior_state(rates, D, j, random);
 
         // E[tau | i,j] = Z2_i[j] / Z_i[j]
         real expected_tau = conditional_expected_exit_time(Z_i, Z2_i, j);

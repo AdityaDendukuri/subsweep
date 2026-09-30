@@ -25,6 +25,7 @@ template <typename ComputeZ>
 std::pair<double, idx> run(const reaction_network<level_function> &rates, idx capacity,
                            ComputeZ compute_Z) {
     sweep_settings settings{.capacity = capacity,
+                            .depth = 1,
                             .negligible_rate = 1e-6,
                             .shed_by_level = true,
                             .seed = seed,
@@ -44,7 +45,7 @@ std::pair<double, idx> run(const reaction_network<level_function> &rates, idx ca
     auto trajectories = detail::ordered_sweeps(
         rates, oregonator_initial, 1, std::numeric_limits<real>::infinity(),
         detail::capacity_selection<state>(rates, settings), counted, settings.sweep_limit,
-        settings.negligible_rate, settings.seed);
+        settings.negligible_rate, settings.seed).trajectories;
     double wall =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     if (trajectories.front().states.size() < sweeps + 1) {

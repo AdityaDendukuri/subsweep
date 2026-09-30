@@ -9,8 +9,7 @@ using namespace subsweep;
 using namespace subsweep::examples;
 
 distribution<state> reference_density(const reaction_network<> &rates, real final_time) {
-    // S + C + P = 50 and E + C = 10. These two conservation laws make the
-    // complete reachable state space small enough for a direct FSP reference
+    // S + C + P = 50 and E + C = 10 keep the reachable space small enough for FSP
     array<state> states;
     for (int complex = 0; complex <= 10; ++complex) {
         for (int product = 0; product <= 50 - complex; ++product) {
@@ -74,8 +73,7 @@ int main() {
     auto rates = michaelis_menten();
     constexpr real final_time = 10.0;
     constexpr int sweeps = 30;
-    // subnetworks of at most 60 states, one reaction layer of growth, and the
-    // dense regime for these small unstructured subnetworks
+    // small unstructured subnetworks suit the dense regime
     sweep_settings settings{
         .capacity = 60, .depth = 1, .regime = regime::dense, .negligible_mass = 1e-6};
     auto sequence = unordered_subsweep(rates, michaelis_menten_initial, sweeps, settings);

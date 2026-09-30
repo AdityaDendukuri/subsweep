@@ -13,7 +13,6 @@
 #include "structures/containers/indexed_priority_queue.hpp"
 #include <subsweep.hpp>
 #include <cmath>
-#include <limits>
 #include <random>
 #include <string>
 
@@ -226,9 +225,7 @@ inline curves ordered_committor_means(const laplacian_problem &problem, idx init
 inline curves unordered_committor_means(const laplacian_problem &problem, idx initial,
                                         const array<real> &times, int count, idx capacity,
                                         unsigned seed) {
-    // D grows by as many layers as it takes to reach capacity
     sweep_settings settings{.capacity = capacity,
-                            .depth = std::numeric_limits<int>::max(),
                             .regime = regime::sparse,
                             .seed = seed,
                             .samples = capacity,

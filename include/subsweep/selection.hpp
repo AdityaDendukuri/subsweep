@@ -3,8 +3,6 @@
 
 #include "container/swap_remove.hpp"
 #include "stats/selection.hpp"
-#include "stochastic/categorical.hpp"
-#include "stochastic/rng.hpp"
 #include "subsweep/exit.hpp"
 #include "subsweep/scores.hpp"
 #include "subsweep/subnetwork.hpp"
@@ -29,12 +27,10 @@ template <typename State>
     return rho;
 }
 
-// admit the entrances into `states`, then grow by `depth` layers of neighbors
-// while below `capacity`. Returns whether growth added a state
+// admit the entrances, then grow `depth` layers while below `capacity`; true if grown
 template <typename State, listed_oracle<State> Rates>
-bool grow(const Rates &rates, array<State> &states,
-          const array<std::pair<State, real>> &entrances, int depth, idx capacity,
-          real negligible_rate) {
+bool grow(const Rates &rates, array<State> &states, const array<std::pair<State, real>> &entrances,
+          int depth, idx capacity, real negligible_rate) {
     unordered_set<State> included(states.begin(), states.end());
     array<State> layer;
     for (const auto &[x, weight] : entrances) {
@@ -60,9 +56,8 @@ bool grow(const Rates &rates, array<State> &states,
     return grown;
 }
 
-// remove the `count` states with the lowest scores. The entrances are never
-// removed. Ties remove the highest level first, when `levels` gives one per
-// state, and then the latest state
+// remove the `count` lowest scores, never an entrance; ties go to the highest
+// level, then the latest
 template <typename State>
 void shed(array<State> &states, const num::vec &score,
           const array<std::pair<State, real>> &entrances, idx count, const array<idx> &levels) {
@@ -86,7 +81,7 @@ void shed(array<State> &states, const num::vec &score,
     num::remove_indices(states, candidates);
 }
 
-// the expected-visit scores of `states`, from a fresh sparse factor of their subnetwork
+// expected-visit scores from a fresh factor
 template <typename State, rate_oracle<State> Rates>
 [[nodiscard]] num::vec fresh_visit_scores(const Rates &rates, const array<State> &states,
                                           const array<std::pair<State, real>> &entrances) {
@@ -101,8 +96,7 @@ template <typename State, rate_oracle<State> Rates>
     return result;
 }
 
-// the expected-visit scores of `states` from the last sweep's D, its entrances
-// and occupation times u. A state new to D scores zero
+// expected-visit scores from the last sweep; a state new to D scores zero
 template <typename State>
 [[nodiscard]] num::vec last_visit_scores(const subnetwork<State> &previous, const num::vec &u,
                                          const array<std::pair<State, real>> &entrances,
@@ -118,19 +112,16 @@ template <typename State>
     return result;
 }
 
-// The paper's selection rule, the `choose_D` of both sweeps. D keeps the last
-// subnetwork, admits the entrances, grows while below capacity, and sheds the
-// lowest expected-visit scores back to capacity. A chain that does not list its
-// transitions is not grown: D then gains only the states walkers exit to. The
-// scores come from the last sweep when nothing was grown, and from a fresh
-// factor otherwise
+// the paper's selection rule: admit the entrances, grow, shed back to capacity.
+// `keep_last` starts from the last D, so that its factor can be reused
 template <typename State, rate_oracle<State> Rates>
-[[nodiscard]] auto capacity_selection(const Rates &rates, const sweep_settings &settings) {
-    return [&rates, settings, last_entrances = array<std::pair<State, real>>{}](
+[[nodiscard]] auto capacity_selection(const Rates &rates, const sweep_settings &settings,
+                                      bool keep_last = true) {
+    return [&rates, settings, keep_last, last_entrances = array<std::pair<State, real>>{}](
                const array<std::pair<State, real>> &entrances, const subnetwork<State> *previous,
                const num::vec *u) mutable {
         array<State> states;
-        if (previous) {
+        if (keep_last && previous) {
             states.assign(previous->states().begin(), previous->states().end());
         }
         bool grown = false;
@@ -146,7 +137,7 @@ template <typename State, rate_oracle<State> Rates>
             }
         }
         if (states.size() > settings.capacity) {
-            num::vec score = grown || !previous
+            num::vec score = grown || !previous || !keep_last
                                  ? fresh_visit_scores(rates, states, entrances)
                                  : last_visit_scores(*previous, *u, last_entrances, states);
             array<idx> levels;
@@ -163,34 +154,5 @@ template <typename State, rate_oracle<State> Rates>
         return states;
     };
 }
-
-// The unordered sweep's sparsification: `samples` independent draws from the
-// boundary distribution q, each carrying an equal share of q's mass. Repeated
-// draws of one state combine into one support point
-struct multinomial_resampling {
-    idx samples;
-
-    template <typename State>
-    [[nodiscard]] unordered_map<State, real> operator()(const unordered_map<State, real> &q,
-                                                        num::rng &random) const {
-        array<State> states;
-        array<real> weights;
-        real total = 0.0;
-        for (const auto &[x, mass] : q) {
-            states.push_back(x);
-            weights.push_back(std::max(real{0.0}, mass));
-            total += weights.back();
-        }
-        unordered_map<State, real> rho;
-        if (!(total > 0.0) || samples == 0) {
-            return rho;
-        }
-        num::categorical_sampler draw(weights);
-        for (idx sample = 0; sample < samples; ++sample) {
-            rho[states[draw(random)]] += total / static_cast<real>(samples);
-        }
-        return rho;
-    }
-};
 
 } // namespace subsweep::detail

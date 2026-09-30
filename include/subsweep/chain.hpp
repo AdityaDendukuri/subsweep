@@ -26,9 +26,7 @@ concept markov_state = std::regular<State> && requires(const State &state) {
 template <typename State>
 class subnetwork;
 
-// For a state x entering the subnetwork D, a rate oracle supplies R's new row,
-// column and diagonal, and it draws where a walker goes when it leaves D. It
-// never enumerates the states outside D:
+// a rate oracle, for a state x entering the subnetwork D:
 //   rates.incoming(x, D)          the transitions D[j] -> x, as (j, rate)
 //   rates.outgoing(x, D)          the transitions x -> D[j], as (j, rate)
 //   rates.total_rate(x)           the rate of leaving x, to any state: R_xx
@@ -43,15 +41,13 @@ concept rate_oracle = markov_state<State> &&
     {rates.sample_exit(x, D, random)}->std::convertible_to<State>;
 };
 
-// a rate oracle with levels: `rates.level(x)` is a level that every transition
-// changes by at most one, which makes R block tridiagonal
+// a rate oracle whose `level(x)` changes by at most one per transition
 template <typename Rates, typename State>
 concept leveled_oracle = rate_oracle<Rates, State> && requires(const Rates &rates, const State &x) {
     {rates.level(x)}->std::convertible_to<idx>;
 };
 
-// a rate oracle that lists every transition out of x, as (y, rate). The
-// unordered sweep needs it, and both sweeps use it to grow each subnetwork
+// a rate oracle that lists every transition out of x, as (y, rate)
 template <typename Rates, typename State>
 concept listed_oracle = rate_oracle<Rates, State> && requires(const Rates &rates, const State &x) {
     {rates.transitions(x)}->std::convertible_to<array<std::pair<State, real>>>;

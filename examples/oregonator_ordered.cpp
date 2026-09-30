@@ -11,11 +11,10 @@ int main() {
     const auto rates = oregonator();
     state initial = oregonator_initial_state();
 
-    // D holds at most 120 states and grows by two reaction layers. The
-    // Oregonator has levels, so the block regime factors R
+    // at most 120 states, grown by two reaction layers
     sweep_settings settings{.capacity = 120, .depth = 2, .sweep_limit = sweep_limit};
     array<trajectory<state>> trajectories =
-        ordered_subsweep(rates, initial, walkers, 1.0, settings);
+        ordered_subsweep(rates, initial, walkers, 1.0, settings).trajectories;
 
     for (idx walker = 0; walker < trajectories.size(); ++walker) {
         const auto &trajectory = trajectories[walker];

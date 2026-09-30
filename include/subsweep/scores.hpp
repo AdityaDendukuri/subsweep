@@ -39,9 +39,7 @@ using num::view;
     return score;
 }
 
-// sparse cut-time scores. The inverse diagonal is estimated with the AC2
-// approximate-Cholesky construction and Gaussian probes implemented by
-// num::inverse_diagonal; `options.probes` controls the estimator variance
+// cut-time scores with Z_jj estimated by num::inverse_diagonal
 template <num::retained_factorization Factor>
 [[nodiscard]] num::vec approximate_cut_time_scores(const Factor &Z, const num::spmat &R,
                                                    const num::vec &rho,

@@ -1,4 +1,4 @@
-// the paper's subnetwork selection and support sparsification, which both sweeps run
+// the paper's subnetwork selection and support sparsification
 
 #include "check.hpp"
 #include "models.hpp"
@@ -27,7 +27,8 @@ int main() {
                 "shed: the highest score survives");
 
     // the rule keeps every entrance and at most `capacity` states
-    auto choose_D = detail::capacity_selection<counts>(walk, sweep_settings{.capacity = 4, .depth = 3});
+    auto choose_D =
+        detail::capacity_selection<counts>(walk, sweep_settings{.capacity = 4, .depth = 3});
     array<std::pair<counts, real>> entrances{{counts{5}, 0.5}, {counts{9}, 0.5}};
     array<counts> chosen = choose_D(entrances, nullptr, nullptr);
     check::that(chosen.size() == 4, "selection: D is shed back to capacity");
@@ -35,17 +36,6 @@ int main() {
         check::that(std::ranges::find(chosen, x) != chosen.end(),
                     "selection: every entrance is kept");
     }
-
-    // resampling keeps the mass of q on at most `samples` states
-    unordered_map<counts, real> q{{counts{1}, 0.2}, {counts{2}, 0.3}, {counts{3}, 0.1}};
-    num::rng random(7);
-    auto rho = detail::multinomial_resampling{2}(q, random);
-    real mass = 0.0;
-    for (const auto &[x, weight] : rho) {
-        mass += weight;
-    }
-    check::that(rho.size() <= 2, "resampling: at most one state per sample");
-    check::close(mass, 0.6, "resampling: the mass of q is kept", 1e-14);
 
     return check::report("selection");
 }

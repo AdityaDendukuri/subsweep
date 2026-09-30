@@ -1,6 +1,5 @@
-// Algorithm 2 for an unordered population of Oregonator trajectories
+// one unordered Oregonator population, written as an explicit sweep loop
 #include "common/oregonator.hpp"
-#include "quadrature/talbot.hpp"
 #include <iomanip>
 #include <iostream>
 
@@ -10,24 +9,55 @@ using namespace subsweep::examples;
 int main() {
     constexpr idx particles = 64;
     constexpr idx sweeps = 5;
+    constexpr int enumeration_depth = 2;
+
     const auto rates = oregonator();
-    state initial = oregonator_initial_state();
+    num::rng random(42);
+    unordered_map<state, real> rho{{oregonator_initial_state(), 1.0}};
 
-    // `particles` samples of each boundary distribution enter the next D, which
-    // holds at most 200 states and grows by two reaction layers
-    sweep_settings settings{
-        .capacity = 200, .depth = 2, .regime = regime::sparse, .samples = particles};
-    sweep_sequence<state> sequence = unordered_subsweep(rates, initial, sweeps, settings);
+    for (idx sweep = 0; sweep < sweeps; ++sweep) {
+        array<state> entrances;
+        for (const auto &[x, probability] : rho) {
+            entrances.push_back(x);
+        }
 
-    distribution<state> density = reconstruct_density(sequence, num::talbot_contour(1e-6, 14));
+        // states in the finite subnetwork D
+        array<state> states = enumerate_states(rates, entrances, enumeration_depth);
+
+        // D stores the states, the truncated rate matrix R, the row map, and the levels
+        subnetwork<state> D = make_subnetwork(rates, std::move(states));
+
+        // rho_D is the current entrance distribution in the coordinates of D
+        num::vec rho_D(D.size(), 0.0);
+        for (const auto &[x, probability] : rho) {
+            rho_D[*D.find(x)] += probability;
+        }
+
+        // Z = R^{-1}, represented implicitly by a block factorization of R
+        auto Z = num::lu(D.matrix(), num::blocks(D.levels()));
+
+        // u = Z^T rho_D and Pr(X_{tau-}=j) = u[j] (R 1)[j]
+        num::vec u = occupation_times(Z, rho_D);
+        num::vec p_pre_exit = pre_exit_law(u, exit_rates(D.matrix()));
+
+        // Sample and merge the unordered population at the last internal and exterior states
+        array<idx> last_internal = sample_last_internal_counts(p_pre_exit, particles, random);
+        unordered_map<state, idx> exterior =
+            sample_exterior_counts(rates, D, last_internal, random);
+
+        rho.clear();
+        for (auto &[x, count] : exterior) {
+            rho.emplace(std::move(x), static_cast<real>(count) / particles);
+        }
+    }
 
     real mean_x = 0.0, mean_y = 0.0, mean_z = 0.0;
-    for (idx i = 0; i < density.states.size(); ++i) {
-        mean_x += density.probability[i] * density.states[i][0];
-        mean_y += density.probability[i] * density.states[i][1];
-        mean_z += density.probability[i] * density.states[i][2];
+    for (const auto &[x, probability] : rho) {
+        mean_x += probability * x[0];
+        mean_y += probability * x[1];
+        mean_z += probability * x[2];
     }
-    std::cout << std::setprecision(10) << sequence.sweeps() << " sweeps, " << density.states.size()
-              << " represented states\nE[X,Y,Z] = (" << mean_x << ", " << mean_y << ", " << mean_z
+    std::cout << std::setprecision(10) << sweeps << " sweeps, " << rho.size()
+              << " exterior states\nE[X,Y,Z] = (" << mean_x << ", " << mean_y << ", " << mean_z
               << ")\n";
 }

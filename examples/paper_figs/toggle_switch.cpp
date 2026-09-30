@@ -14,7 +14,7 @@ array<trajectory<state>> run_ordered_ensemble(const reaction_network<level_funct
                                               sweep_settings settings, real final_time,
                                               unsigned seed) {
     settings.seed = seed;
-    return ordered_subsweep(rates, initial, walkers, final_time, settings);
+    return ordered_subsweep(rates, initial, walkers, final_time, settings).trajectories;
 }
 
 // the mean number of distinct current states per sweep
@@ -202,10 +202,10 @@ void plot_fixed_event_budget(const reaction_network<level_function> &high,
 
 int main() {
     auto high = toggle_switch(0.20), low = toggle_switch(0.08);
-    sweep_settings coarse{.capacity = 600};
+    sweep_settings coarse{.capacity = 600, .depth = 1};
     coarse.negligible_rate = 1e-12;
     coarse.sweep_limit = 100000;
-    sweep_settings fine{.capacity = 250};
+    sweep_settings fine{.capacity = 250, .depth = 1};
     fine.negligible_rate = 1e-12;
     fine.sweep_limit = 100000;
 

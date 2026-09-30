@@ -19,7 +19,7 @@ enum class regime {
     automatic,
     // no-pivot LU, corrected by Woodbury when few slots change
     dense,
-    // block-tridiagonal LU in the chain's levels, refactored from the first changed level
+    // block LU in the chain's levels, refactored from the first changed level
     block,
     // sparse LU, refactored every sweep
     sparse,
@@ -29,9 +29,9 @@ enum class regime {
 struct sweep_settings {
     // the largest number of states in one subnetwork
     idx capacity = 30;
-    // the layers of neighbors grown around the entrances, for a chain that lists its transitions
-    int depth = 1;
-    // a state whose total rate is at most this is not admitted, and a walker there stops
+    // reaction layers grown around the entrances, for a chain that lists its transitions
+    int depth = 0;
+    // a state with total rate at most this is not admitted
     real negligible_rate = 0.0;
     // break ties in shedding by the chain's levels, highest level first
     bool shed_by_level = false;
@@ -40,8 +40,10 @@ struct sweep_settings {
 
     // ordered: the most sweeps of one walker
     idx sweep_limit = std::numeric_limits<idx>::max();
+    // ordered: keep each sweep's R, i and j for `reconstruct_density`
+    bool keep_subnetworks = false;
 
-    // unordered: the samples drawn from each boundary distribution, or the capacity when zero
+    // unordered: draws per boundary distribution, or the capacity when zero
     idx samples = 0;
     // unordered: the entrance mass below which the sweeps stop
     real negligible_mass = 0.0;
@@ -71,7 +73,7 @@ void update_factor(std::optional<Factor> &Z, const subnetwork<State> &D, Compute
     Z = compute_Z(D, previous);
 }
 
-// run(compute_Z) with the factorization of `chosen`, given the last factor or null
+// run(compute_Z) in the chosen regime
 template <typename State, typename Rates, typename Run>
 decltype(auto) with_regime(regime chosen, Run &&run) {
     if (chosen == regime::automatic) {
@@ -91,7 +93,8 @@ decltype(auto) with_regime(regime chosen, Run &&run) {
             throw std::invalid_argument("the block regime needs a chain with levels");
         }
     default:
-        return run([](const subnetwork<State> &D, auto) { return num::lu(D.matrix(), num::sparse); });
+        return run(
+            [](const subnetwork<State> &D, auto) { return num::lu(D.matrix(), num::sparse); });
     }
 }
 

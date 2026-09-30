@@ -35,6 +35,14 @@ void test_unordered_boundary_operation() {
     check::that(q.size() == 1 && q.contains(counts{3}), "unordered: one exterior state");
     check::close(q.at(counts{3}), 1.0, "unordered: boundary distribution has unit mass", 1e-12);
 
+    num::vec p_pre_exit = pre_exit_law(u, exit_rates(D.matrix()));
+    num::rng random(7);
+    array<idx> last_internal = sample_last_internal_counts(p_pre_exit, 20, random);
+    auto exterior = sample_exterior_counts(pure_birth(2.0), D, last_internal, random);
+    check::that(last_internal[2] == 20, "unordered: population reaches the final internal state");
+    check::that(exterior.size() == 1 && exterior.at(counts{3}) == 20,
+                "unordered: repeated exterior states are merged");
+
     num::vec score = expected_visit_scores(total_rates(D.matrix()), u, rho);
     check::close(score[0], 0.0, "scores: initial-state correction");
     check::close(score[1], 1.0, "scores: one expected entrance into state 1");

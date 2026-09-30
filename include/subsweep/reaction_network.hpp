@@ -20,10 +20,7 @@ struct reaction {
     std::function<real(const counts &)> rate;
 };
 
-// a reaction network. A reaction cannot fire where it would make a count
-// negative. `level_of`, when given, is a level that every reaction changes by
-// at most one. A rate must be nonnegative wherever its reaction can fire, and a
-// change must have one entry per species
+// a reaction network, with an optional level that changes by at most one per reaction
 template <typename Level = no_level>
 struct reaction_network {
     array<reaction> reactions;
@@ -94,9 +91,7 @@ struct reaction_network {
         return result;
     }
 
-    [[nodiscard]] idx level(const counts &x) const
-    requires(!std::same_as<Level, no_level>)
-    {
+    [[nodiscard]] idx level(const counts &x) const requires(!std::same_as<Level, no_level>) {
         return static_cast<idx>(level_of(x));
     }
 

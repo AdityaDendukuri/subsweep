@@ -58,7 +58,7 @@ template <typename Factor>
 void compare_samples(const num::spmat &R, const Factor &factor, const char *name) {
     idx n = R.n_rows(), entrance = n / 2, draws = 300000;
     num::vec w = exit_rates(R);
-    pre_exit_walk walk(factor, w);
+    two_stage_sampler sampler(factor, w);
 
     num::vec e_i(n, 0.0);
     e_i[entrance] = 1.0;
@@ -69,9 +69,9 @@ void compare_samples(const num::spmat &R, const Factor &factor, const char *name
     num::rng individual_random(7), aggregate_random(11);
     array<idx> individual_count(n, 0);
     for (idx draw = 0; draw < draws; ++draw) {
-        ++individual_count[walk.sample(entrance, individual_random)];
+        ++individual_count[sampler.sample(entrance, individual_random)];
     }
-    array<idx> aggregate_count = walk.sample(entrance, draws, aggregate_random);
+    array<idx> aggregate_count = sampler.sample_counts(entrance, draws, aggregate_random);
 
     idx aggregate_total = 0;
     for (idx j = 0; j < n; ++j) {
@@ -82,7 +82,55 @@ void compare_samples(const num::spmat &R, const Factor &factor, const char *name
                      std::string(name) + ": unordered frequency", 5e-3);
     }
     check::that(aggregate_total == draws, std::string(name) + ": every walker exits");
+
+    array<idx> entrance_count(n, 0);
+    entrance_count[0] = 37;
+    entrance_count[n - 1] = 63;
+    array<idx> mixed_count = sampler.sample_counts(entrance_count, aggregate_random);
+    idx mixed_total = 0;
+    for (idx count : mixed_count) {
+        mixed_total += count;
+    }
+    check::that(mixed_total == 100, std::string(name) + ": mixed entrance counts are preserved");
     check::done(name);
+}
+
+// the factors give the sweep's E[tau | i, j] for every i and j, and the walks
+// draw (l, j) with probability (U^{-1})_il (L^{-1})_lj w_j
+void check_exit_times_from_factors(const num::spmat &R, const num::no_pivot_lu &LU) {
+    idx n = R.n_rows();
+    num::vec w = exit_rates(R);
+    const num::mat &F = LU.packed;
+    for (idx i = 0; i < n; ++i) {
+        num::vec e_i(n, 0.0);
+        e_i[i] = 1.0;
+        num::vec Z_i = num::solve(num::transpose(LU), e_i);
+        num::vec Z2_i = num::solve(num::transpose(LU), Z_i);
+        for (idx j = 0; j < n; ++j) {
+            check::close(conditional_expected_exit_time(LU, i, j),
+                         conditional_expected_exit_time(Z_i, Z2_i, j),
+                         "first moments: the factors give E[tau | i, j]", 1e-10);
+        }
+    }
+
+    idx entrance = n / 3, draws = 300000;
+    two_stage_sampler sampler(LU, w);
+    num::rng random(5);
+    num::mat count(n, n, 0.0);
+    for (idx draw = 0; draw < draws; ++draw) {
+        idx l = sampler.first_stage(entrance, random);
+        idx j = sampler.second_stage(l, random);
+        count(l, j) += 1.0;
+    }
+    num::vec U_row = detail::upper_solve(F, detail::unit_vector(n, entrance), true);
+    for (idx l = entrance; l < n; ++l) {
+        for (idx j = 0; j <= l; ++j) {
+            num::vec L_column = detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
+            check::close(count(l, j) / draws, U_row[l] * L_column[l] * w[j],
+                         "two stages: (l, j) follows (U^{-1})_il (L^{-1})_lj w_j", 5e-3);
+        }
+    }
+    check::done("exit times from factors");
 }
 
 } // namespace
@@ -93,6 +141,7 @@ int main() {
     num::spmat nonsymmetric = nonsymmetric_rate_matrix(9);
     auto LU = num::lu(nonsymmetric, num::no_pivot);
     compare_samples(nonsymmetric, LU, "no-pivot LU");
+    check_exit_times_from_factors(nonsymmetric, LU);
 
     num::spmat symmetric = symmetric_rate_matrix(9);
     auto C = num::cholesky(num::assume_spd(num::dense(symmetric)));

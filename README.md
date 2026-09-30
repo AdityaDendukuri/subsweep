@@ -21,7 +21,8 @@ them when a walker leaves D.
 An oracle may provide `rates.level(x)`, a level that every transition changes by at most one.
 R is then block tridiagonal in level order, and D checks the promise as states enter. An oracle
 may also provide `rates.transitions(x)`, every transition out of x as pairs (y, rate). The
-unordered sweep needs it, and both sweeps use it to grow each subnetwork.
+two sweeps use it when asked to grow a subnetwork by reaction layers, but neither requires it
+to sample an exit.
 
 A reaction network is a rate oracle that lists its transitions. It is a list of reactions, each a change and its rate, and
 an optional level. A reaction moves x to x + change, and the reactions into x come from
@@ -43,8 +44,9 @@ sweep_settings settings{.capacity = 120, .depth = 1, .regime = regime::block};
 ```
 
 - `capacity` is the largest number of states in one subnetwork.
-- `depth` is the number of neighbor layers grown around the entrances. Growth needs the chain's
-  optional `transitions`. Without it, D gains only the states that walkers exit to.
+- `depth` is the number of reaction layers grown around the entrances, zero by default. Growth
+  needs the chain's optional `transitions`. Without growth, D gains only the states that walkers
+  exit to.
 - `negligible_rate` keeps states that cannot leave out of D and stops walkers there.
 - `shed_by_level` breaks ties in shedding by level, highest first.
 - `regime` selects the factorization of R. It is `automatic` by default: `block` when the
@@ -57,10 +59,11 @@ sweep_settings settings{.capacity = 120, .depth = 1, .regime = regime::block};
 
 ## Subnetwork
 
-Each sweep chooses its subnetwork by the paper's rule. D keeps the last subnetwork and admits the
-entrances. It grows by `depth` layers of neighbors while below `capacity`. It then sheds the
-states with the lowest expected-visit scores until it is back at capacity. An entrance is never
-shed.
+Each sweep chooses its subnetwork by the paper's rule. D admits the entrances, grows by `depth`
+layers of neighbors while below `capacity`, and sheds the states with the lowest expected-visit
+scores until it is back at capacity. An entrance is never shed. In the ordered sweep D starts
+from the last subnetwork, so that consecutive subnetworks differ in few slots and the factor
+can be reused. In the unordered sweep D starts from the support of the resampled entrances.
 
 The sweep then makes D exactly the chosen states. It removes the leaving states first, which
 leaves their slots empty. The entering states fill the empty slots in order, and any left over
@@ -100,11 +103,38 @@ inverse-Laplace contour, and any contour works. `num::talbot_contour(time, modes
 Weideman–Talbot contour. Probability sent to a state outside the next subnetwork is lost, so
 the density can sum to less than one.
 
+Both algorithms use the same public exit operations. Ordered sweeping samples one last
+internal state and one exterior state:
+
+```cpp
+auto p_pre_exit = pre_exit_law(Z_i, exit_rates(D.matrix()));
+idx j = sample_last_internal_state(p_pre_exit, random);
+auto next = sample_exterior_state(rates, D, j, random);
+```
+
+Unordered sweeping applies the same law to a population and merges repeated exterior states:
+
+```cpp
+auto u = occupation_times(Z, rho_D);
+auto p_pre_exit = pre_exit_law(u, exit_rates(D.matrix()));
+auto last_internal = sample_last_internal_counts(p_pre_exit, particles, random);
+auto exterior = sample_exterior_counts(rates, D, last_internal, random);
+```
+
+## Sampling from factors
+
+`two_stage_sampler(LU, w)` draws the last internal state `j` from triangular factors of a
+no-pivot LU or a Cholesky factor, without forming a row of `Z`. `first_stage(i, random)` returns
+the intermediate index `l`, and `second_stage(l, random)` returns `j`. `sample_counts` performs
+the same two stages on an unordered population from either one entrance or a vector of entrance
+counts. `first_stage_time`, `second_stage_time`, and `conditional_expected_exit_time` provide the
+corresponding first moments for a no-pivot LU.
+
 ## Examples
 
-- `examples/oregonator_trajectory.cpp` writes one ordered trajectory loop explicitly.
+- `examples/oregonator_trajectory.cpp` writes one ordered sweep loop explicitly.
 - `examples/oregonator_ordered.cpp` runs several ordered trajectories through shared sweeps.
-- `examples/oregonator_unordered.cpp` propagates an unordered particle representation.
+- `examples/oregonator_unordered.cpp` writes the corresponding unordered population loop.
 - `examples/grid_drift.cpp` writes a chain directly as a rate oracle, with levels and
   transitions, and checks ordered subsweep against SSA.
 - `examples/paper_figs/` contains the manuscript experiments.

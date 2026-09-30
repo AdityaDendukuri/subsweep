@@ -1,5 +1,4 @@
-// a chain written directly as a rate oracle: a particle drifting on a grid in
-// a double-well potential, run by ordered subsweep and checked against SSA
+// a rate oracle written by hand: a particle drifting in a double well, checked against SSA
 #include "stochastic/categorical.hpp"
 #include <cmath>
 #include <iostream>
@@ -10,16 +9,13 @@ using namespace subsweep;
 
 using state = counts; // the cell (i, j)
 
-// The particle moves to each neighboring cell y of x at rate
-// exp(-(U(y) - U(x)) / 2), inside an n-by-n box. U has two wells, at i = n/4
-// and i = 3n/4, separated by a barrier of height `barrier`.
-//
-// The public members are the rate oracle, which is all a chain implements
+// moves to each neighboring cell y of x at rate exp(-(U(y) - U(x)) / 2) in an
+// n-by-n box, with wells at i = n/4 and i = 3n/4
 class grid_drift {
   public:
     grid_drift(int n, real barrier) : n_(n), barrier_(barrier) {}
 
-    // the moves into x from cells of D, as (slot of the cell in D, rate)
+    // (j, rate) for each move D[j] -> x
     [[nodiscard]] array<std::pair<idx, real>> incoming(const state &x,
                                                        const subnetwork<state> &D) const {
         array<std::pair<idx, real>> result;
@@ -31,7 +27,7 @@ class grid_drift {
         return result;
     }
 
-    // the moves from x into cells of D, as (slot of the cell in D, rate)
+    // (j, rate) for each move x -> D[j]
     [[nodiscard]] array<std::pair<idx, real>> outgoing(const state &x,
                                                        const subnetwork<state> &D) const {
         array<std::pair<idx, real>> result;
@@ -52,7 +48,7 @@ class grid_drift {
         return total;
     }
 
-    // a cell outside D that x moves to, drawn in proportion to its rate
+    // a cell outside D that x moves to
     [[nodiscard]] state sample_exit(const state &x, const subnetwork<state> &D,
                                     num::rng &random) const {
         array<state> outside;
@@ -66,10 +62,10 @@ class grid_drift {
         return outside[num::sample_categorical(view<const real>(weight), random)];
     }
 
-    // optional: every move changes i + j by one, so R is block tridiagonal in i + j
+    // optional: every move changes i + j by one
     [[nodiscard]] idx level(const state &x) const { return static_cast<idx>(x[0] + x[1]); }
 
-    // optional: every move out of x, which lets the sweeps grow D around the walkers
+    // optional: every move out of x
     [[nodiscard]] array<std::pair<state, real>> transitions(const state &x) const {
         array<std::pair<state, real>> result;
         for (const state &y : neighbors(x)) {
@@ -124,11 +120,10 @@ int main() {
     const grid_drift rates(n, 4.0);
     const state initial{n / 4, n / 2};
 
-    // D holds at most 400 cells and grows by four moves around the walkers. The
-    // chain has levels, so the block regime factors R
+    // at most 400 cells, grown by four moves
     sweep_settings settings{.capacity = 400, .depth = 4};
     array<trajectory<state>> trajectories =
-        ordered_subsweep(rates, initial, walkers, final_time, settings);
+        ordered_subsweep(rates, initial, walkers, final_time, settings).trajectories;
     array<state> subsweep_final;
     idx exits = 0;
     for (const auto &trajectory : trajectories) {
@@ -136,7 +131,7 @@ int main() {
         exits += trajectory.sweeps();
     }
 
-    // direct simulation with the same oracle: every move leaves an empty D
+    // SSA with the same oracle: every move leaves an empty D
     const subnetwork<state> empty;
     array<state> ssa_final;
     idx jumps = 0;

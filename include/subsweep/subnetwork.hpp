@@ -17,9 +17,7 @@ class subnetwork;
 template <typename State, rate_oracle<State> Rates>
 void update_subnetwork(subnetwork<State> &D, array<State> next, const Rates &rates);
 
-// D and its truncated rate matrix R. `make_subnetwork` builds one and
-// `update_subnetwork` replaces its states. A state that stays keeps its slot
-// and its entries of R, which is what lets a factorization of R be reused
+// D and R; a retained state keeps its slot and its entries of R
 template <typename State>
 class subnetwork {
   public:
@@ -44,8 +42,7 @@ class subnetwork {
     // the level of each slot, when the rate oracle has levels
     [[nodiscard]] view<const idx> levels() const { return level_; }
 
-    // the slots whose state changed in the last update, which a factorization
-    // of R uses to reuse the one before it
+    // the slots whose state changed in the last update
     [[nodiscard]] array<idx> changed() const {
         require_no_holes();
         return num::filter(size(), [&](idx i) {
@@ -59,10 +56,7 @@ class subnetwork {
     template <typename S, rate_oracle<S> Rates>
     friend void update_subnetwork(subnetwork<S> &D, array<S> next, const Rates &rates);
 
-    // During an update, `remove(x)` drops x's row, column and diagonal of R and
-    // leaves its slot empty. `add(x, rates)` puts x in the lowest empty slot, or
-    // a new one, and fills its row, column and diagonal from the rate oracle.
-    // `close_holes()` then moves the states past the new size into the empty slots
+    // the steps of an update: empty a slot, fill the lowest empty slot, compact
     template <rate_oracle<State> Rates>
     void add(State x, const Rates &rates);
     void remove(const State &x);
@@ -85,8 +79,7 @@ class subnetwork {
 
     array<State> states_;
     unordered_map<State, idx> slot_;
-    // the off-diagonal entries (j, R_ij) of each row, the rows with an entry in
-    // each column, and the diagonal
+    // (j, R_ij) of each row, the rows with an entry in each column, and R_ii
     array<array<std::pair<idx, real>>> row_;
     array<array<idx>> column_;
     array<real> diagonal_;
@@ -271,9 +264,7 @@ void subnetwork<State>::move_slot(idx from, idx to) {
     }
 }
 
-// D becomes exactly `next`. The leaving states are removed, the entering states
-// fill the slots they left in order, and the states past the new size fill the
-// rest, so a state that stays keeps its slot whenever it can
+// make D exactly `next`, keeping each retained state's slot when it can
 template <typename State, rate_oracle<State> Rates>
 void update_subnetwork(subnetwork<State> &D, array<State> next, const Rates &rates) {
     D.remember_states();

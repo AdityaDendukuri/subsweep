@@ -64,15 +64,15 @@ int main(int argc, char **argv) {
         });
 
         double individual_time = elapsed([&] {
-            pre_exit_walk walk(LU, w.span());
+            two_stage_sampler sampler(LU, w.span());
             for (idx draw = 0; draw < draws; ++draw) {
-                checksum += walk.sample(entrance, walk_random);
+                checksum += sampler.sample(entrance, walk_random);
             }
         });
 
         double aggregate_time = elapsed([&] {
-            pre_exit_walk walk(LU, w.span());
-            array<idx> count = walk.sample(entrance, draws, count_random);
+            two_stage_sampler sampler(LU, w.span());
+            array<idx> count = sampler.sample_counts(entrance, draws, count_random);
             for (idx j = 0; j < n; ++j) {
                 checksum += j * count[j];
             }

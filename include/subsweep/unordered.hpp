@@ -11,13 +11,7 @@
 namespace subsweep {
 
 template <typename State>
-struct distribution {
-    array<State> states;
-    num::vec probability;
-};
-
-template <typename State>
-struct sweep_sequence {
+struct unordered_sequence {
     array<laplace_stage> stages;
     array<array<idx>> global_state;
     array<State> states;
@@ -28,17 +22,18 @@ struct sweep_sequence {
 
 namespace detail {
 
-// Algorithm 2, with `choose_D` picking each D, `compute_Z` representing
-// Z = R^{-1} for it, and `sparsify` selecting the next entrance measure
-template <typename State, listed_oracle<State> Rates, typename ChooseD, typename ComputeZ,
-          typename Sparsify>
-[[nodiscard]] sweep_sequence<State>
+// Algorithm 2
+template <typename State, rate_oracle<State> Rates, typename ChooseD, typename ComputeZ>
+[[nodiscard]] unordered_sequence<State>
 unordered_sweeps(const Rates &rates, const State &initial, idx sweeps, ChooseD choose_D,
-                 ComputeZ compute_Z, Sparsify sparsify, real negligible_mass, unsigned seed) {
+                 ComputeZ compute_Z, idx samples, real negligible_mass, unsigned seed) {
     if (sweeps == 0) {
         throw std::invalid_argument("unordered subsweep needs a positive sweep count");
     }
-    sweep_sequence<State> sequence;
+    if (samples == 0) {
+        throw std::invalid_argument("unordered subsweep needs a positive sample count");
+    }
+    unordered_sequence<State> sequence;
     unordered_map<State, idx> global_row;
     auto global_index = [&](const State &state) {
         auto [entry, added] = global_row.emplace(state, sequence.states.size());
@@ -50,7 +45,6 @@ unordered_sweeps(const Rates &rates, const State &initial, idx sweeps, ChooseD c
 
     num::rng random(seed);
     unordered_map<State, real> rho{{initial, 1.0}};
-    // the type of factor that compute_Z returns, known before the first sweep
     using factor = factor_of<ComputeZ, State>;
     // D and u are empty, and Z is absent, before the first sweep
     subnetwork<State> D;
@@ -110,39 +104,36 @@ unordered_sweeps(const Rates &rates, const State &initial, idx sweeps, ChooseD c
 
         update_factor(Z, D, compute_Z);
         u = occupation_times(*Z, rho_D);
-        unordered_map<State, real> q = exit_distribution(rates, D, u);
+        num::vec p_last = pre_exit_law(u, exit_rates(D.matrix()));
+        array<idx> last_internal = sample_last_internal_counts(p_last, samples, random);
+        unordered_map<State, idx> exterior =
+            sample_exterior_counts(rates, D, last_internal, random);
 
-        if (q.empty()) {
-            break;
+        rho.clear();
+        for (auto &[state, count] : exterior) {
+            rho.emplace(std::move(state), static_cast<real>(count) / static_cast<real>(samples));
         }
-
-        rho = sparsify(q, random);
     }
     return sequence;
 }
 
 } // namespace detail
 
-// Algorithm 2: `sweeps` subnetworks from `initial`, each entered by the
-// resampled boundary distribution of the last. Pass the result to
-// `reconstruct_density`
-template <typename State, listed_oracle<State> Rates>
-[[nodiscard]] sweep_sequence<State> unordered_subsweep(const Rates &rates, const State &initial,
-                                                       idx sweeps,
-                                                       const sweep_settings &settings = {}) {
+// Algorithm 2: `sweeps` subnetworks from `initial`
+template <typename State, rate_oracle<State> Rates>
+[[nodiscard]] unordered_sequence<State> unordered_subsweep(const Rates &rates, const State &initial,
+                                                           idx sweeps,
+                                                           const sweep_settings &settings = {}) {
     return detail::with_regime<State, Rates>(settings.regime, [&](auto compute_Z) {
-        return detail::unordered_sweeps(rates, initial, sweeps,
-                                        detail::capacity_selection<State>(rates, settings),
-                                        compute_Z,
-                                        detail::multinomial_resampling{settings.sample_count()},
-                                        settings.negligible_mass, settings.seed);
+        return detail::unordered_sweeps(
+            rates, initial, sweeps, detail::capacity_selection<State>(rates, settings, false),
+            compute_Z, settings.sample_count(), settings.negligible_mass, settings.seed);
     });
 }
 
-// the density at the time of the inversion contour `nodes`, such as
-// num::talbot_contour(t, modes)
+// the density at the contour `nodes`
 template <typename State>
-[[nodiscard]] distribution<State> reconstruct_density(const sweep_sequence<State> &sequence,
+[[nodiscard]] distribution<State> reconstruct_density(const unordered_sequence<State> &sequence,
                                                       view<const num::contour_node> nodes,
                                                       bool normalize = true) {
     array<num::vec> local = inverse_laplace(sequence.stages, sequence.initial_row, nodes);
@@ -153,16 +144,7 @@ template <typename State>
             result.probability[sequence.global_state[sweep][i]] += local[sweep][i];
         }
     }
-    real mass = 0.0;
-    for (real &value : result.probability) {
-        value = std::max(real{0.0}, value);
-        mass += value;
-    }
-    if (normalize && mass > 0.0) {
-        for (real &value : result.probability) {
-            value /= mass;
-        }
-    }
+    clip_density(result.probability, normalize);
     return result;
 }
 

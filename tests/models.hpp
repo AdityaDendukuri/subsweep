@@ -91,6 +91,32 @@ struct random_walk {
     }
 };
 
+// the same chain without transitions(x), for interfaces that can only assemble
+// rates on a supplied subnetwork and sample one exterior state
+struct sampled_random_walk {
+    random_walk rates;
+
+    [[nodiscard]] array<std::pair<idx, real>> incoming(const counts &x,
+                                                       const subnetwork<counts> &D) const {
+        return rates.incoming(x, D);
+    }
+
+    [[nodiscard]] array<std::pair<idx, real>> outgoing(const counts &x,
+                                                       const subnetwork<counts> &D) const {
+        return rates.outgoing(x, D);
+    }
+
+    [[nodiscard]] real total_rate(const counts &x) const { return rates.total_rate(x); }
+
+    [[nodiscard]] counts sample_exit(const counts &x, const subnetwork<counts> &D,
+                                     num::rng &random) const {
+        return rates.sample_exit(x, D, random);
+    }
+};
+
+static_assert(rate_oracle<sampled_random_walk, counts>);
+static_assert(!listed_oracle<sampled_random_walk, counts>);
+
 // two species binding: S + E -> C -> S + E, and C -> P + E.
 //
 // Small enough to reconstruct exactly and non-reversible, so it exercises the

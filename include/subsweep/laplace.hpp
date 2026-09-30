@@ -6,22 +6,42 @@
 #include "linear/solvers/auto_resolvent.hpp"
 #include "linear/sparse/sparse.hpp"
 #include "quadrature/talbot.hpp"
+#include <algorithm>
 #include <stdexcept>
 
 namespace subsweep {
 
-// the truncated rate matrix R of one subnetwork, and the transfer T from its
-// solution to the input of the next subnetwork; T is empty for the last one
+// a probability on the listed states
+template <typename State>
+struct distribution {
+    num::array<State> states;
+    num::vec probability;
+};
+
+// the nonnegative part of a reconstructed density, normalized when asked
+inline void clip_density(num::vec &probability, bool normalize) {
+    num::real mass = 0.0;
+    for (num::real &value : probability) {
+        value = std::max(num::real{0.0}, value);
+        mass += value;
+    }
+    if (normalize && mass > 0.0) {
+        for (num::real &value : probability) {
+            value /= mass;
+        }
+    }
+}
+
+// R of one subnetwork, and the transfer T to the next, empty for the last
 struct laplace_stage {
     num::spmat R;
     num::spmat T = num::spmat::from_triplets(0, 0, {}, {}, {});
 };
 
-// the local densities of each subnetwork at the time of the inversion contour
-// `nodes`, such as num::talbot_contour(t, modes)
+// the local densities of each subnetwork at the contour `nodes`
 [[nodiscard]] inline num::array<num::vec>
 inverse_laplace(num::view<const laplace_stage> stages, num::idx initial_row,
-                    num::view<const num::contour_node> nodes) {
+                num::view<const num::contour_node> nodes) {
     if (stages.empty() || nodes.empty() || initial_row >= stages.front().R.n_rows()) {
         throw std::invalid_argument(
             "Laplace reconstruction needs stages, contour nodes, and an initial row");
