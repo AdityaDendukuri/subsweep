@@ -47,9 +47,9 @@ settings include `samples` and `negligible_mass`.
 
 The three computational regimes are:
 
-- `dense`: no-pivot LU with Woodbury reuse.
-- `block`: block LU with prefix reuse for a leveled `rate_oracle`.
-- `sparse`: sparse LU, refactored each sweep.
+- `dense`: no-pivot LU/Cholesky with Woodbury reuse.
+- `block`: block LU/Cholesky with prefix reuse for a leveled `rate_oracle`.
+- `sparse`: sparse LU/Cholesky, refactored each sweep.
 
 ## User-written loops
 
