@@ -15,11 +15,11 @@ namespace subsweep {
 template <typename State>
 struct distribution {
     num::array<State> states;
-    num::vec probability;
+    num::vec<real> probability;
 };
 
 // the nonnegative part of a reconstructed density, normalized when asked
-inline void clip_density(num::vec &probability, bool normalize) {
+inline void clip_density(num::vec<real> &probability, bool normalize) {
     num::real mass = 0.0;
     for (num::real &value : probability) {
         value = std::max(num::real{0.0}, value);
@@ -39,7 +39,7 @@ struct laplace_stage {
 };
 
 // the local densities of each subnetwork at the contour `nodes`
-[[nodiscard]] inline num::array<num::vec>
+[[nodiscard]] inline num::array<num::vec<real>>
 inverse_laplace(num::view<const laplace_stage> stages, num::idx initial_row,
                 num::view<const num::contour_node> nodes) {
     if (stages.empty() || nodes.empty() || initial_row >= stages.front().R.n_rows()) {
@@ -47,8 +47,8 @@ inverse_laplace(num::view<const laplace_stage> stages, num::idx initial_row,
             "Laplace reconstruction needs stages, contour nodes, and an initial row");
     }
     // the resolvent of -R_k^T for each subnetwork, factored again at every node
-    num::array<num::auto_resolvent_solver> resolvent;
-    num::array<num::vec> result;
+    num::array<num::auto_resolvent> resolvent;
+    num::array<num::vec<real>> result;
     for (num::idx k = 0; k < stages.size(); ++k) {
         const auto &[R, T] = stages[k];
         if (R.n_rows() != R.n_cols()) {
@@ -64,12 +64,11 @@ inverse_laplace(num::view<const laplace_stage> stages, num::idx initial_row,
 
     // at each node s: x^(k) = (sI + R_k^T)^{-1} a^(k), and a^(k+1) = T_k x^(k)
     for (const auto &[s, weight] : nodes) {
-        num::array<num::cplx> a(stages.front().R.n_rows(), 0.0);
+        num::vec<num::cplx> a(stages.front().R.n_rows(), 0.0);
         a[initial_row] = 1.0;
         for (num::idx k = 0; k < stages.size(); ++k) {
-            resolvent[k].factorize(s);
-            num::array<num::cplx> x;
-            resolvent[k].solve(a, x);
+            num::vec<num::cplx> x;
+            num::solve(num::shift(resolvent[k], s), a, x);
             for (num::idx i = 0; i < x.size(); ++i) {
                 result[k][i] += (weight * x[i]).real();
             }
@@ -77,7 +76,7 @@ inverse_laplace(num::view<const laplace_stage> stages, num::idx initial_row,
                 break;
             }
             const num::spmat &T = stages[k].T;
-            a.assign(T.n_rows(), 0.0);
+            a = num::vec<num::cplx>(T.n_rows(), 0.0);
             for (num::idx i = 0; i < T.n_rows(); ++i) {
                 for (num::idx entry = T.row_ptr()[i]; entry < T.row_ptr()[i + 1]; ++entry) {
                     a[i] += T.values()[entry] * x[T.col_idx()[entry]];

@@ -45,18 +45,18 @@ int main(int argc, char **argv) {
     std::cout << "states,draws,inverse_law,factor_individual,factor_aggregate\n";
     for (idx n : {idx{32}, idx{64}, idx{128}, idx{256}, idx{512}}) {
         num::spmat R = rate_matrix(n);
-        num::vec w = exit_rates(R);
+        num::vec<real> w = exit_rates(R);
         auto LU = num::lu(R, num::no_pivot);
         idx entrance = n / 2;
 
-        num::vec e_i(n, 0.0);
+        num::vec<real> e_i(n, 0.0);
         e_i[entrance] = 1.0;
         num::rng inverse_random(3), walk_random(3), count_random(3);
         idx checksum = 0;
 
         double inverse_time = elapsed([&] {
-            num::vec Z_i = num::solve(num::transpose(LU), e_i);
-            num::vec p = pre_exit_law(Z_i.span(), w.span());
+            num::vec<real> Z_i = num::solve(num::transpose(LU), e_i);
+            num::vec<real> p = pre_exit_law(Z_i.span(), w.span());
             num::categorical_sampler sample(p.span());
             for (idx draw = 0; draw < draws; ++draw) {
                 checksum += sample(inverse_random);

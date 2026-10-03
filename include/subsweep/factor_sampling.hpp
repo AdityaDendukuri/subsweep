@@ -2,7 +2,7 @@
 #pragma once
 
 #include "linear/factorization/cholesky.hpp"
-#include "linear/factorization/lu_no_pivot.hpp"
+#include "linear/factorization/lu.hpp"
 #include "stochastic/categorical.hpp"
 #include "subsweep/exit.hpp"
 #include <algorithm>
@@ -30,17 +30,17 @@ inline real nonnegative(real value, real scale) {
 // exact two-stage samples of X_{tau-} from triangular factors of R
 class two_stage_sampler {
   public:
-    two_stage_sampler(const num::no_pivot_lu &LU, view<const real> w) : n_(LU.size()) {
+    two_stage_sampler(const num::lu_result<real> &LU, view<const real> w) : n_(LU.size()) {
         if (w.size() != n_ || LU.singular) {
             throw std::invalid_argument("factor and exit-rate dimensions must agree");
         }
         initialize(
-            w, [&](idx i, idx j) { return LU.packed(i, j); },
-            [&](idx i, idx j) { return i == j ? real{1.0} : LU.packed(i, j); });
+            w, [&](idx i, idx j) { return LU.LU(i, j); },
+            [&](idx i, idx j) { return i == j ? real{1.0} : LU.LU(i, j); });
     }
 
     two_stage_sampler(const num::cholesky_result &C, view<const real> w) : n_(C.L.rows()) {
-        if (w.size() != n_ || C.L.cols() != n_ || !C.success) {
+        if (w.size() != n_ || C.L.cols() != n_ || !C.positive_definite) {
             throw std::invalid_argument("factor and exit-rate dimensions must agree");
         }
 
@@ -130,7 +130,7 @@ class two_stage_sampler {
     template <typename Upper, typename Lower>
     void initialize(view<const real> w, Upper U, Lower L) {
         // z = U 1 = L^{-1} w
-        num::vec z(n_, 0.0);
+        num::vec<real> z(n_, 0.0);
         for (idx j = 0; j < n_; ++j) {
             for (idx k = j; k < n_; ++k) {
                 z[j] += U(j, k);
@@ -146,7 +146,7 @@ class two_stage_sampler {
             }
 
             // stop at j with weight z_j, or move upward to k with weight -U_jk
-            num::vec upper(n_ - j, 0.0);
+            num::vec<real> upper(n_ - j, 0.0);
             upper[0] = detail::nonnegative(z[j], U_jj);
             for (idx k = j + 1; k < n_; ++k) {
                 upper[k - j] = detail::nonnegative(-U(j, k), U_jj);
@@ -154,7 +154,7 @@ class two_stage_sampler {
             upper_weights_.push_back(std::move(upper));
 
             // return j with weight w_j, or move downward to k with weight -L_jk z_k
-            num::vec lower(j + 1, 0.0);
+            num::vec<real> lower(j + 1, 0.0);
             if (z[j] > 0.0) {
                 real scale = std::abs(L(j, j) * z[j]);
                 for (idx k = 0; k < j; ++k) {
@@ -180,8 +180,8 @@ class two_stage_sampler {
     }
 
     idx n_;
-    array<num::vec> upper_weights_;
-    array<num::vec> lower_weights_;
+    array<num::vec<real>> upper_weights_;
+    array<num::vec<real>> lower_weights_;
     array<num::categorical_sampler> upper_draw_;
     array<num::categorical_sampler> lower_draw_;
 };
@@ -189,7 +189,7 @@ class two_stage_sampler {
 namespace detail {
 
 // x with L x = b, for the unit lower factor of a packed LU; `transpose` solves L^T x = b
-inline num::vec unit_lower_solve(const num::mat &LU, num::vec x, bool transpose) {
+inline num::vec<real> unit_lower_solve(const num::mat<real> &LU, num::vec<real> x, bool transpose) {
     idx n = LU.rows();
     if (!transpose) {
         for (idx r = 0; r < n; ++r) {
@@ -208,7 +208,7 @@ inline num::vec unit_lower_solve(const num::mat &LU, num::vec x, bool transpose)
 }
 
 // x with U x = b, for the upper factor of a packed LU; `transpose` solves U^T x = b
-inline num::vec upper_solve(const num::mat &LU, num::vec x, bool transpose) {
+inline num::vec<real> upper_solve(const num::mat<real> &LU, num::vec<real> x, bool transpose) {
     idx n = LU.rows();
     if (!transpose) {
         for (idx r = n; r-- > 0;) {
@@ -228,8 +228,8 @@ inline num::vec upper_solve(const num::mat &LU, num::vec x, bool transpose) {
     return x;
 }
 
-inline num::vec unit_vector(idx n, idx k) {
-    num::vec e(n, 0.0);
+inline num::vec<real> unit_vector(idx n, idx k) {
+    num::vec<real> e(n, 0.0);
     e[k] = 1.0;
     return e;
 }
@@ -238,12 +238,12 @@ inline num::vec unit_vector(idx n, idx k) {
 
 // T^up_il = -d/ds log[U_s^{-1}]_il at s = 0, for R + sI = L_s U_s with L_s unit
 // lower. With X = L^{-1} U^{-1}, T^up_il = sum_{k<=l} (U^{-1})_ik X_kl / (U^{-1})_il
-[[nodiscard]] inline real first_stage_time(const num::no_pivot_lu &LU, idx i, idx l) {
-    const num::mat &F = LU.packed;
+[[nodiscard]] inline real first_stage_time(const num::lu_result<real> &LU, idx i, idx l) {
+    const num::mat<real> &F = LU.LU;
     idx n = LU.size();
-    num::vec U_row = detail::upper_solve(F, detail::unit_vector(n, i), true);
-    num::vec U_column = detail::upper_solve(F, detail::unit_vector(n, l), false);
-    num::vec X_column = detail::unit_lower_solve(F, U_column, false);
+    num::vec<real> U_row = detail::upper_solve(F, detail::unit_vector(n, i), true);
+    num::vec<real> U_column = detail::upper_solve(F, detail::unit_vector(n, l), false);
+    num::vec<real> X_column = detail::unit_lower_solve(F, U_column, false);
     real sum = 0.0;
     for (idx k = 0; k <= l; ++k) {
         sum += U_row[k] * X_column[k];
@@ -253,12 +253,12 @@ inline num::vec unit_vector(idx n, idx k) {
 
 // T^down_lj = -d/ds log[L_s^{-1}]_lj at s = 0, which is
 // sum_{k<l} X_lk (L^{-1})_kj / (L^{-1})_lj
-[[nodiscard]] inline real second_stage_time(const num::no_pivot_lu &LU, idx l, idx j) {
-    const num::mat &F = LU.packed;
+[[nodiscard]] inline real second_stage_time(const num::lu_result<real> &LU, idx l, idx j) {
+    const num::mat<real> &F = LU.LU;
     idx n = LU.size();
-    num::vec X_row =
+    num::vec<real> X_row =
         detail::upper_solve(F, detail::unit_lower_solve(F, detail::unit_vector(n, l), true), true);
-    num::vec L_column = detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
+    num::vec<real> L_column = detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
     real sum = 0.0;
     for (idx k = 0; k < l; ++k) {
         sum += X_row[k] * L_column[k];
@@ -268,11 +268,11 @@ inline num::vec unit_vector(idx n, idx k) {
 
 // E[tau | X_0=i, X_{tau-}=j] = sum_l pi(l | i, j) (T^up_il + T^down_lj), with
 // pi(l | i, j) = (U^{-1})_il (L^{-1})_lj / Z_ij
-[[nodiscard]] inline real conditional_expected_exit_time(const num::no_pivot_lu &LU, idx i, idx j) {
-    const num::mat &F = LU.packed;
+[[nodiscard]] inline real conditional_expected_exit_time(const num::lu_result<real> &LU, idx i, idx j) {
+    const num::mat<real> &F = LU.LU;
     idx n = LU.size();
-    num::vec U_row = detail::upper_solve(F, detail::unit_vector(n, i), true);
-    num::vec L_column = detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
+    num::vec<real> U_row = detail::upper_solve(F, detail::unit_vector(n, i), true);
+    num::vec<real> L_column = detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
     real Z_ij = 0.0, sum = 0.0;
     for (idx l = std::max(i, j); l < n; ++l) {
         real weight = U_row[l] * L_column[l];

@@ -9,7 +9,7 @@ using namespace subsweep::examples;
 int main() {
     laplacian_problem problem = load_laplacian("laplacians/cs-medium.json");
     constexpr idx samples = 1000, reference_samples = 5000, capacity = 60;
-    num::vec grid = num::logspace(-12.0, -5.0, 29);
+    num::vec<real> grid = num::logspace(-12.0, -5.0, 29);
     array<real> times(grid.begin(), grid.end());
 
     std::array<curves, committor_count> ordered, ssa;

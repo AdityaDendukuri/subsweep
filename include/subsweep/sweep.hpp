@@ -61,9 +61,9 @@ using factor_of = std::invoke_result_t<ComputeZ &, const subnetwork<State> &, st
 template <typename State, typename ChooseD>
 [[nodiscard]] array<State> choose_subnetwork(ChooseD &choose_D, const subnetwork<State> &D,
                                              const array<std::pair<State, real>> &entrances,
-                                             const num::vec &u) {
+                                             const num::vec<real> &u) {
     const subnetwork<State> *previous_D = D.size() ? &D : nullptr;
-    const num::vec *previous_u = u.size() ? &u : nullptr;
+    const num::vec<real> *previous_u = u.size() ? &u : nullptr;
     return choose_D(entrances, previous_D, previous_u);
 }
 

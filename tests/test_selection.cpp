@@ -20,7 +20,7 @@ int main() {
 
     // shedding removes the lowest scores but never an entrance
     array<counts> candidates{{5}, {6}, {7}, {8}};
-    detail::shed(candidates, num::vec{0.0, 3.0, 1.0, 2.0}, entrance, 2, {});
+    detail::shed(candidates, num::vec<real>{0.0, 3.0, 1.0, 2.0}, entrance, 2, {});
     check::that(candidates.size() == 2 && candidates[0] == counts{5},
                 "shed: the entrance survives its lowest score");
     check::that(std::ranges::find(candidates, counts{6}) != candidates.end(),

@@ -73,7 +73,7 @@ ordered_sweeps(const Rates &rates, const State &initial, idx walkers, real final
     // D and u are empty, and Z is absent, before the first sweep
     subnetwork<State> D;
     std::optional<factor> Z;
-    num::vec u;
+    num::vec<real> u;
     while (true) {
         array<idx> active = num::filter(walkers, [&](idx walker) {
             bool before_final_time = time[walker] < final_time;
@@ -109,7 +109,7 @@ ordered_sweeps(const Rates &rates, const State &initial, idx walkers, real final
         }
 
         // R^T U = E and R^T V = U give U(j, k) = Z_{i_k j} and V(j, k) = (Z^2)_{i_k j}
-        num::mat E(D.size(), entrance.size(), 0.0);
+        num::mat<real> E(D.size(), entrance.size(), 0.0);
         for (idx k = 0; k < entrance.size(); ++k) {
             auto i = D.find(entrance[k]);
             if (!i) {
@@ -117,11 +117,11 @@ ordered_sweeps(const Rates &rates, const State &initial, idx walkers, real final
             }
             E(*i, k) = 1.0;
         }
-        num::mat U = num::solve(num::transpose(*Z), E);
-        num::mat V = num::solve(num::transpose(*Z), U);
+        num::mat<real> U = num::solve(num::transpose(*Z), E);
+        num::mat<real> V = num::solve(num::transpose(*Z), U);
 
         // u = Z^T rho, the occupation times of the entrances
-        u = num::vec(D.size(), 0.0);
+        u = num::vec<real>(D.size(), 0.0);
         for (idx k = 0; k < entrance.size(); ++k) {
             for (idx j = 0; j < D.size(); ++j) {
                 u[j] += entrances[k].second * U(j, k);
@@ -129,10 +129,10 @@ ordered_sweeps(const Rates &rates, const State &initial, idx walkers, real final
         }
 
         // Pr(X_{tau-} = j | X_0 = i_k) = Z_{i_k j} w_j, with w = R 1
-        num::vec w = exit_rates(D.matrix());
-        array<num::vec> last_state_law;
+        num::vec<real> w = exit_rates(D.matrix());
+        array<num::vec<real>> last_state_law;
         for (idx k = 0; k < entrance.size(); ++k) {
-            num::vec Z_row(D.size(), 0.0);
+            num::vec<real> Z_row(D.size(), 0.0);
             for (idx j = 0; j < D.size(); ++j) {
                 Z_row[j] = U(j, k);
             }
@@ -209,7 +209,7 @@ template <typename State>
     }
     // g = prod_{m<r} G_m(s) for each walker at each node
     array<array<num::cplx>> g(walkers.size(), array<num::cplx>(nodes.size(), 1.0));
-    distribution<State> result{sequence.states, num::vec(sequence.states.size(), 0.0)};
+    distribution<State> result{sequence.states, num::vec<real>(sequence.states.size(), 0.0)};
 
     for (idx k = 0; k < sequence.R.size(); ++k) {
         if (visits[k].empty()) {
@@ -219,24 +219,24 @@ template <typename State>
         const idx n = R.n_rows();
         // z = R^{-1} e_j and d = z_i for each visit
         auto Z = num::lu(R, num::sparse);
-        array<num::vec> z;
+        array<num::vec<real>> z;
         array<real> d;
         for (auto [walker, r] : visits[k]) {
-            num::vec e_j(n, 0.0);
+            num::vec<real> e_j(n, 0.0);
             e_j[walkers[walker].j[r]] = 1.0;
             z.push_back(num::solve(Z, e_j));
             d.push_back(z.back()[walkers[walker].i[r]]);
         }
         // q = (sI + R^T)^{-1} e_i, the resolvent of -R^T at each node
-        num::auto_resolvent_solver resolvent(num::scaled(num::transpose(R), -1.0));
+        num::auto_resolvent resolvent(num::scaled(num::transpose(R), -1.0));
         for (idx node = 0; node < nodes.size(); ++node) {
             const auto &[s, weight] = nodes[node];
-            resolvent.factorize(s);
+            const auto F = num::shift(resolvent, s);
             for (idx v = 0; v < visits[k].size(); ++v) {
                 auto [walker, r] = visits[k][v];
-                array<num::cplx> e_i(n, 0.0), q;
+                num::vec<num::cplx> e_i(n, 0.0), q;
                 e_i[walkers[walker].i[r]] = 1.0;
-                resolvent.solve(e_i, q);
+                num::solve(F, e_i, q);
                 num::cplx before = g[walker][node];
                 for (idx x = 0; x < n; ++x) {
                     num::cplx F = q[x] * z[v][x] / d[v];

@@ -14,13 +14,13 @@ namespace subsweep::detail {
 
 // rho on D from the weighted entrances, normalized
 template <typename State>
-[[nodiscard]] num::vec entrance_measure(const subnetwork<State> &D,
+[[nodiscard]] num::vec<real> entrance_measure(const subnetwork<State> &D,
                                         const array<std::pair<State, real>> &entrances) {
     real total = 0.0;
     for (const auto &[x, weight] : entrances) {
         total += weight;
     }
-    num::vec rho(D.size(), 0.0);
+    num::vec<real> rho(D.size(), 0.0);
     for (const auto &[x, weight] : entrances) {
         rho[*D.find(x)] += weight / total;
     }
@@ -59,7 +59,7 @@ bool grow(const Rates &rates, array<State> &states, const array<std::pair<State,
 // remove the `count` lowest scores, never an entrance; ties go to the highest
 // level, then the latest
 template <typename State>
-void shed(array<State> &states, const num::vec &score,
+void shed(array<State> &states, const num::vec<real> &score,
           const array<std::pair<State, real>> &entrances, idx count, const array<idx> &levels) {
     unordered_set<State> entering;
     for (const auto &[x, weight] : entrances) {
@@ -83,13 +83,13 @@ void shed(array<State> &states, const num::vec &score,
 
 // expected-visit scores from a fresh factor
 template <typename State, rate_oracle<State> Rates>
-[[nodiscard]] num::vec fresh_visit_scores(const Rates &rates, const array<State> &states,
+[[nodiscard]] num::vec<real> fresh_visit_scores(const Rates &rates, const array<State> &states,
                                           const array<std::pair<State, real>> &entrances) {
     subnetwork<State> E = make_subnetwork(rates, states);
-    num::vec rho = entrance_measure(E, entrances);
-    num::vec u = occupation_times(num::lu(E.matrix(), num::sparse), rho);
-    num::vec score = expected_visit_scores(total_rates(E.matrix()), u, rho);
-    num::vec result(states.size(), 0.0);
+    num::vec<real> rho = entrance_measure(E, entrances);
+    num::vec<real> u = occupation_times(num::lu(E.matrix(), num::sparse), rho);
+    num::vec<real> score = expected_visit_scores(total_rates(E.matrix()), u, rho);
+    num::vec<real> result(states.size(), 0.0);
     for (idx i = 0; i < states.size(); ++i) {
         result[i] = score[*E.find(states[i])];
     }
@@ -98,12 +98,12 @@ template <typename State, rate_oracle<State> Rates>
 
 // expected-visit scores from the last sweep; a state new to D scores zero
 template <typename State>
-[[nodiscard]] num::vec last_visit_scores(const subnetwork<State> &previous, const num::vec &u,
+[[nodiscard]] num::vec<real> last_visit_scores(const subnetwork<State> &previous, const num::vec<real> &u,
                                          const array<std::pair<State, real>> &entrances,
                                          const array<State> &states) {
-    num::vec score = expected_visit_scores(total_rates(previous.matrix()), u,
+    num::vec<real> score = expected_visit_scores(total_rates(previous.matrix()), u,
                                            entrance_measure(previous, entrances));
-    num::vec result(states.size(), 0.0);
+    num::vec<real> result(states.size(), 0.0);
     for (idx i = 0; i < states.size(); ++i) {
         if (const auto j = previous.find(states[i])) {
             result[i] = score[*j];
@@ -119,7 +119,7 @@ template <typename State, rate_oracle<State> Rates>
                                       bool keep_last = true) {
     return [&rates, settings, keep_last, last_entrances = array<std::pair<State, real>>{}](
                const array<std::pair<State, real>> &entrances, const subnetwork<State> *previous,
-               const num::vec *u) mutable {
+               const num::vec<real> *u) mutable {
         array<State> states;
         if (keep_last && previous) {
             states.assign(previous->states().begin(), previous->states().end());
@@ -137,7 +137,7 @@ template <typename State, rate_oracle<State> Rates>
             }
         }
         if (states.size() > settings.capacity) {
-            num::vec score = grown || !previous || !keep_last
+            num::vec<real> score = grown || !previous || !keep_last
                                  ? fresh_visit_scores(rates, states, entrances)
                                  : last_visit_scores(*previous, *u, last_entrances, states);
             array<idx> levels;

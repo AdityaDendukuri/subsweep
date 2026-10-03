@@ -74,9 +74,9 @@ laplacian_neighborhood(const num::spmat &laplacian, view<const real> h, idx orig
 namespace detail {
 
 // row `row` of exp(-t L) from the eigendecomposition of L
-inline num::vec semigroup_row(const num::eigen_result &eigen, real time, idx row) {
+inline num::vec<real> semigroup_row(const num::eigen_result &eigen, real time, idx row) {
     idx n = eigen.values.size();
-    num::vec result(n, 0.0);
+    num::vec<real> result(n, 0.0);
     for (idx mode = 0; mode < n; ++mode) {
         real coefficient = eigen.vectors(row, mode) * std::exp(-time * eigen.values[mode]);
         for (idx column = 0; column < n; ++column) {
@@ -180,20 +180,20 @@ inline curves ordered_committor_means(const laplacian_problem &problem, idx init
             for (idx state : window) {
                 num::append(states, num::multi_index{static_cast<int>(state)});
             }
-            num::vec h(window.size());
+            num::vec<real> h(window.size());
             for (idx i = 0; i < window.size(); ++i) {
                 h[i] = problem.h[window[i]];
             }
             subnetwork D = make_subnetwork(rates, std::move(states));
             idx initial_row = *D.find(num::multi_index{static_cast<int>(current)});
             auto Z = num::cholesky(D.matrix(), h);
-            num::vec e_i(D.size(), 0.0);
+            num::vec<real> e_i(D.size(), 0.0);
             e_i[initial_row] = 1.0;
-            num::vec Z_i = num::solve(num::transpose(Z), e_i);
-            num::vec w = exit_rates(D.matrix());
-            num::vec p_pre_exit = pre_exit_law(Z_i, w);
+            num::vec<real> Z_i = num::solve(num::transpose(Z), e_i);
+            num::vec<real> w = exit_rates(D.matrix());
+            num::vec<real> p_pre_exit = pre_exit_law(Z_i, w);
             idx pre_exit = num::sample_categorical(p_pre_exit, random);
-            num::mat symmetric = num::dense(D.matrix());
+            num::mat<real> symmetric = num::dense(D.matrix());
             for (idx i = 0; i < D.size(); ++i) {
                 for (idx j = 0; j < D.size(); ++j) {
                     symmetric(i, j) *= problem.h[window[i]] / problem.h[window[j]];
@@ -202,9 +202,9 @@ inline curves ordered_committor_means(const laplacian_problem &problem, idx init
             num::eigen_result eigen = num::eig_sym(num::assume_symmetric(symmetric));
             real waiting = detail::sample_exit_time(eigen, initial_row, pre_exit, random);
             for (; k < times.size() && times[k] < time + waiting; ++k) {
-                num::vec left = detail::semigroup_row(eigen, times[k] - time, initial_row);
-                num::vec right = detail::semigroup_row(eigen, time + waiting - times[k], pre_exit);
-                num::vec bridge(D.size(), 0.0);
+                num::vec<real> left = detail::semigroup_row(eigen, times[k] - time, initial_row);
+                num::vec<real> right = detail::semigroup_row(eigen, time + waiting - times[k], pre_exit);
+                num::vec<real> bridge(D.size(), 0.0);
                 for (idx s = 0; s < D.size(); ++s) {
                     bridge[s] = std::max(0.0, left[s] * right[s]);
                 }

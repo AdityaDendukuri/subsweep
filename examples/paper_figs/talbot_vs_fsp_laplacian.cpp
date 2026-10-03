@@ -4,20 +4,22 @@
 
 namespace {
 
-num::vec reference(const num::mat &Q, const num::vec &p0, double t) {
+using num::real;
+
+num::vec<real> reference(const num::mat<real> &Q, const num::vec<real> &p0, double t) {
     return num::expv(t, num::operators::dense_op(Q), p0, 50, 1e-15);
 }
 
-num::vec talbot(const num::hessenberg_resolvent_solver &solver, const num::vec &p0, double t,
+num::vec<real> talbot(const num::hessenberg_resolvent &solver, const num::vec<real> &p0, double t,
                 num::idx nodes) {
     num::array<num::cplx> density(solver.size(), num::cplx(0.0, 0.0));
     for (const auto &[shift, weight] : num::talbot_contour(t, nodes)) {
-        auto solution = solver.solve(shift, p0);
+        auto solution = num::solve(num::shift(solver, shift), p0);
         for (num::idx i = 0; i < density.size(); ++i) {
             density[i] += weight * solution[i];
         }
     }
-    num::vec p(solver.size(), 0.0);
+    num::vec<real> p(solver.size(), 0.0);
     for (num::idx i = 0; i < p.size(); ++i) {
         p[i] = std::max(0.0, density[i].real());
     }
@@ -25,7 +27,7 @@ num::vec talbot(const num::hessenberg_resolvent_solver &solver, const num::vec &
     return p;
 }
 
-double max_error(const num::vec &p, const num::vec &q) {
+double max_error(const num::vec<real> &p, const num::vec<real> &q) {
     double worst = 1e-16;
     for (num::idx i = 0; i < p.size(); ++i) {
         worst = std::max(worst, std::abs(p[i] - q[i]));
@@ -33,7 +35,7 @@ double max_error(const num::vec &p, const num::vec &q) {
     return worst;
 }
 
-double l1_error(const num::vec &p, const num::vec &q) {
+double l1_error(const num::vec<real> &p, const num::vec<real> &q) {
     double total = 0.0;
     for (num::idx i = 0; i < p.size(); ++i) {
         total += std::abs(p[i] - q[i]);
@@ -41,11 +43,11 @@ double l1_error(const num::vec &p, const num::vec &q) {
     return std::max(1e-16, total);
 }
 
-void plot_error_by_node_count(const num::hessenberg_resolvent_solver &solver, const num::vec &p0,
-                              const num::vec &exact) {
+void plot_error_by_node_count(const num::hessenberg_resolvent &solver, const num::vec<real> &p0,
+                              const num::vec<real> &exact) {
     num::array<double> nodes, error_inf, error_1;
     for (num::idx m : {4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32}) {
-        num::vec p = talbot(solver, p0, 1.0, m);
+        num::vec<real> p = talbot(solver, p0, 1.0, m);
         nodes.push_back(static_cast<double>(m));
         error_inf.push_back(max_error(p, exact));
         error_1.push_back(l1_error(p, exact));
@@ -60,12 +62,12 @@ void plot_error_by_node_count(const num::hessenberg_resolvent_solver &solver, co
     num::plt::legend();
 }
 
-void plot_error_by_time(const num::mat &Q, const num::hessenberg_resolvent_solver &solver,
-                        const num::vec &p0) {
-    num::vec times = num::logspace(-2.0, 1.0, 25);
+void plot_error_by_time(const num::mat<real> &Q, const num::hessenberg_resolvent &solver,
+                        const num::vec<real> &p0) {
+    num::vec<real> times = num::logspace(-2.0, 1.0, 25);
     num::array<double> error_8, error_14, error_24;
     for (double t : times) {
-        num::vec exact = reference(Q, p0, t);
+        num::vec<real> exact = reference(Q, p0, t);
         error_8.push_back(max_error(talbot(solver, p0, t, 8), exact));
         error_14.push_back(max_error(talbot(solver, p0, t, 14), exact));
         error_24.push_back(max_error(talbot(solver, p0, t, 24), exact));
@@ -81,13 +83,13 @@ void plot_error_by_time(const num::mat &Q, const num::hessenberg_resolvent_solve
     num::plt::legend();
 }
 
-void plot_ranked_density(const num::hessenberg_resolvent_solver &solver, const num::vec &p0,
-                         const num::vec &exact) {
+void plot_ranked_density(const num::hessenberg_resolvent &solver, const num::vec<real> &p0,
+                         const num::vec<real> &exact) {
     num::array<num::idx> order(exact.size());
     std::iota(order.begin(), order.end(), 0);
     std::ranges::sort(order, [&](num::idx i, num::idx j) { return exact[i] > exact[j]; });
 
-    num::vec p14 = talbot(solver, p0, 1.0, 14);
+    num::vec<real> p14 = talbot(solver, p0, 1.0, 14);
     num::array<double> rank(exact.size()), exact_sorted(exact.size()), talbot_sorted(exact.size());
     for (num::idx k = 0; k < exact.size(); ++k) {
         rank[k] = static_cast<double>(k + 1);
@@ -108,11 +110,11 @@ void plot_ranked_density(const num::hessenberg_resolvent_solver &solver, const n
 int main() {
     constexpr num::idx n = 120;
     num::rng64 random(12345);
-    num::mat Q = num::linear::dense_markov_generator(
+    num::mat<real> Q = num::linear::dense_markov_generator(
         num::structures::erdos_renyi(n, 0.08, random, true, 0.5, 2.0), true);
-    num::vec p0 = num::unit_vector(n, 0);
-    num::hessenberg_resolvent_solver solver(Q);
-    num::vec exact = reference(Q, p0, 1.0);
+    num::vec<real> p0 = num::unit_vector(n, 0);
+    num::hessenberg_resolvent solver(Q);
+    num::vec<real> exact = reference(Q, p0, 1.0);
 
     num::plt::subplot(1, 3);
     plot_error_by_node_count(solver, p0, exact);

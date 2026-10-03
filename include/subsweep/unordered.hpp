@@ -49,7 +49,7 @@ unordered_sweeps(const Rates &rates, const State &initial, idx sweeps, ChooseD c
     // D and u are empty, and Z is absent, before the first sweep
     subnetwork<State> D;
     std::optional<factor> Z;
-    num::vec u;
+    num::vec<real> u;
 
     for (idx sweep = 0; sweep < sweeps; ++sweep) {
         // the entrances are the sparsified exit distribution of the last sweep
@@ -66,7 +66,7 @@ unordered_sweeps(const Rates &rates, const State &initial, idx sweeps, ChooseD c
         // the states of the last D, whose transitions into entering states form T
         array<State> previous(D.states().begin(), D.states().end());
         update_subnetwork(D, choose_subnetwork(choose_D, D, entrances, u), rates);
-        num::vec rho_D(D.size(), 0.0);
+        num::vec<real> rho_D(D.size(), 0.0);
         for (const auto &[x, weight] : entrances) {
             auto i = D.find(x);
             if (!i) {
@@ -104,7 +104,7 @@ unordered_sweeps(const Rates &rates, const State &initial, idx sweeps, ChooseD c
 
         update_factor(Z, D, compute_Z);
         u = occupation_times(*Z, rho_D);
-        num::vec p_last = pre_exit_law(u, exit_rates(D.matrix()));
+        num::vec<real> p_last = pre_exit_law(u, exit_rates(D.matrix()));
         array<idx> last_internal = sample_last_internal_counts(p_last, samples, random);
         unordered_map<State, idx> exterior =
             sample_exterior_counts(rates, D, last_internal, random);
@@ -136,9 +136,9 @@ template <typename State>
 [[nodiscard]] distribution<State> reconstruct_density(const unordered_sequence<State> &sequence,
                                                       view<const num::contour_node> nodes,
                                                       bool normalize = true) {
-    array<num::vec> local = inverse_laplace(sequence.stages, sequence.initial_row, nodes);
+    array<num::vec<real>> local = inverse_laplace(sequence.stages, sequence.initial_row, nodes);
     // sum each state's contributions over the sweeps, then clip and normalize once
-    distribution<State> result{sequence.states, num::vec(sequence.states.size(), 0.0)};
+    distribution<State> result{sequence.states, num::vec<real>(sequence.states.size(), 0.0)};
     for (idx sweep = 0; sweep < local.size(); ++sweep) {
         for (idx i = 0; i < local[sweep].size(); ++i) {
             result.probability[sequence.global_state[sweep][i]] += local[sweep][i];

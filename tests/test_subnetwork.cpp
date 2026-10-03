@@ -98,8 +98,8 @@ bool rejects(const Rates &rates, array<counts> states) {
 
 // R assembled from the full transition list, the reference for incoming and outgoing
 template <typename Rates>
-num::mat reference_matrix(const Rates &rates, const subnetwork<counts> &D) {
-    num::mat R(D.size(), D.size(), 0.0);
+num::mat<real> reference_matrix(const Rates &rates, const subnetwork<counts> &D) {
+    num::mat<real> R(D.size(), D.size(), 0.0);
     for (idx i = 0; i < D.size(); ++i) {
         for (const auto &[y, rate] : rates.transitions(D.state(i))) {
             R(i, i) += rate;
@@ -111,7 +111,7 @@ num::mat reference_matrix(const Rates &rates, const subnetwork<counts> &D) {
     return R;
 }
 
-real largest_difference(const num::mat &a, const num::mat &b) {
+real largest_difference(const num::mat<real> &a, const num::mat<real> &b) {
     real worst = 0.0;
     for (idx i = 0; i < a.rows(); ++i) {
         for (idx j = 0; j < a.cols(); ++j) {
@@ -129,8 +129,8 @@ int main() {
     check::that(D.find(counts{2}) == 2, "subnetwork: last state is indexed");
     check::that(!D.find(counts{3}), "subnetwork: boundary state is absent");
 
-    num::vec diagonal = total_rates(D.matrix());
-    num::vec w = exit_rates(D.matrix());
+    num::vec<real> diagonal = total_rates(D.matrix());
+    num::vec<real> w = exit_rates(D.matrix());
     for (real value : diagonal) {
         check::close(value, 2.0, "subnetwork: diagonal stores the total rate");
     }

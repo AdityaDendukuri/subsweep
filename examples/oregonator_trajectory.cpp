@@ -29,16 +29,16 @@ int main() {
 
         // Z = R^{-1}, represented implicitly by a block factorization of R
         auto Z = num::lu(D.matrix(), num::blocks(D.levels()));
-        num::vec e_i(D.size(), 0.0);
+        num::vec<real> e_i(D.size(), 0.0);
         e_i[i] = 1.0;
 
         // Z_i = e_i^T Z and Z2_i = e_i^T Z^2
-        num::vec Z_i = num::solve(num::transpose(Z), e_i);
-        num::vec Z2_i = num::solve(num::transpose(Z), Z_i);
+        num::vec<real> Z_i = num::solve(num::transpose(Z), e_i);
+        num::vec<real> Z2_i = num::solve(num::transpose(Z), Z_i);
 
         // w = R 1 and Pr(X_{tau-}=j | X_0=i) = Z_i[j] w[j]
-        num::vec w = exit_rates(D.matrix());
-        num::vec p_pre_exit = pre_exit_law(Z_i, w);
+        num::vec<real> w = exit_rates(D.matrix());
+        num::vec<real> p_pre_exit = pre_exit_law(Z_i, w);
         idx j = sample_last_internal_state(p_pre_exit, random);
 
         state next = sample_exterior_state(rates, D, j, random);

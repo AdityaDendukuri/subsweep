@@ -21,7 +21,7 @@ distribution<state> reference_density(const reaction_network<> &rates, real fina
     for (idx i = 0; i < states.size(); ++i) {
         row.emplace(states[i], i);
     }
-    num::mat Q(states.size(), states.size(), 0.0);
+    num::mat<real> Q(states.size(), states.size(), 0.0);
     for (idx i = 0; i < states.size(); ++i) {
         for (const auto &[destination, rate] : rates.transitions(states[i])) {
             Q(row.at(destination), i) += rate;
@@ -29,9 +29,9 @@ distribution<state> reference_density(const reaction_network<> &rates, real fina
         }
     }
 
-    num::vec p0(states.size(), 0.0);
+    num::vec<real> p0(states.size(), 0.0);
     p0[row.at(michaelis_menten_initial)] = 1.0;
-    num::vec p = num::expv(final_time, num::operators::dense_op(Q), p0, 50, 1e-13);
+    num::vec<real> p = num::expv(final_time, num::operators::dense_op(Q), p0, 50, 1e-13);
     num::clip_and_normalize_nonnegative(p);
     return {std::move(states), std::move(p)};
 }

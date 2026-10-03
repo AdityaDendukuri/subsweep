@@ -14,12 +14,12 @@ using num::real;
 using num::view;
 
 // v_j = R_jj u_j - rho_j
-[[nodiscard]] inline num::vec expected_visit_scores(view<const real> total_rates,
+[[nodiscard]] inline num::vec<real> expected_visit_scores(view<const real> total_rates,
                                                     view<const real> u, view<const real> rho) {
     if (total_rates.size() != u.size() || u.size() != rho.size()) {
         throw std::invalid_argument("R_jj, u, and rho must have the same size");
     }
-    num::vec score(u.size(), 0.0);
+    num::vec<real> score(u.size(), 0.0);
     for (idx j = 0; j < u.size(); ++j) {
         score[j] = total_rates[j] * u[j] - rho[j];
     }
@@ -27,12 +27,12 @@ using num::view;
 }
 
 // ell_j = u_j (Z 1)_j / Z_jj
-[[nodiscard]] inline num::vec cut_time_scores(view<const real> u, view<const real> Z1,
+[[nodiscard]] inline num::vec<real> cut_time_scores(view<const real> u, view<const real> Z1,
                                               view<const real> diagonal_Z) {
     if (u.size() != Z1.size() || u.size() != diagonal_Z.size()) {
         throw std::invalid_argument("u, Z 1, and diag(Z) must have the same size");
     }
-    num::vec score(u.size(), 0.0);
+    num::vec<real> score(u.size(), 0.0);
     for (idx j = 0; j < u.size(); ++j) {
         score[j] = diagonal_Z[j] > 0.0 ? u[j] * Z1[j] / diagonal_Z[j] : 0.0;
     }
@@ -40,17 +40,17 @@ using num::view;
 }
 
 // cut-time scores with Z_jj estimated by num::inverse_diagonal
-template <num::retained_factorization Factor>
-[[nodiscard]] num::vec approximate_cut_time_scores(const Factor &Z, const num::spmat &R,
-                                                   const num::vec &rho,
+template <num::factorization Factor>
+[[nodiscard]] num::vec<real> approximate_cut_time_scores(const Factor &Z, const num::spmat &R,
+                                                   const num::vec<real> &rho,
                                                    num::inverse_diagonal_options options = {},
                                                    view<const real> symmetrizer = {}) {
     if (rho.size() != R.n_rows()) {
         throw std::invalid_argument("rho must have one entry per row of R");
     }
-    num::vec u = num::solve(num::transpose(Z), rho);
-    num::vec Z1 = num::solve(Z, num::vec(R.n_rows(), 1.0));
-    num::vec diagonal_Z = num::inverse_diagonal(Z, R, symmetrizer, options);
+    num::vec<real> u = num::solve(num::transpose(Z), rho);
+    num::vec<real> Z1 = num::solve(Z, num::vec<real>(R.n_rows(), 1.0));
+    num::vec<real> diagonal_Z = num::inverse_diagonal(Z, R, symmetrizer, options);
     return cut_time_scores(u, Z1, diagonal_Z);
 }
 

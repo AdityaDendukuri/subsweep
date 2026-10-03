@@ -14,7 +14,7 @@ int main(int argc, char **argv) {
     idx capacity = argc > 2 ? std::stoul(argv[2]) : 4000;
     idx ordered_samples = argc > 3 ? std::stoul(argv[3]) : 1000;
     constexpr idx reference_samples = 5000, ordered_capacity = 60;
-    num::vec grid = num::logspace(-12.0, -5.0, 29);
+    num::vec<real> grid = num::logspace(-12.0, -5.0, 29);
     array<real> times(grid.begin(), grid.end());
 
     std::array<curves, committor_count> unordered, ordered, ssa;

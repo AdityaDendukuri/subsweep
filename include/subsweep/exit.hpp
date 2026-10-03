@@ -12,8 +12,8 @@
 namespace subsweep {
 
 // the diagonal R_jj, the total rate out of each state
-[[nodiscard]] inline num::vec total_rates(const num::spmat &R) {
-    num::vec diagonal(R.n_rows(), 0.0);
+[[nodiscard]] inline num::vec<real> total_rates(const num::spmat &R) {
+    num::vec<real> diagonal(R.n_rows(), 0.0);
     for (idx i = 0; i < R.n_rows(); ++i) {
         for (idx entry = R.row_ptr()[i]; entry < R.row_ptr()[i + 1]; ++entry) {
             if (R.col_idx()[entry] == i) {
@@ -25,8 +25,8 @@ namespace subsweep {
 }
 
 // w = R 1, the rate of leaving D from each state
-[[nodiscard]] inline num::vec exit_rates(const num::spmat &R) {
-    num::vec w(R.n_rows(), 0.0);
+[[nodiscard]] inline num::vec<real> exit_rates(const num::spmat &R) {
+    num::vec<real> w(R.n_rows(), 0.0);
     for (idx i = 0; i < R.n_rows(); ++i) {
         for (idx entry = R.row_ptr()[i]; entry < R.row_ptr()[i + 1]; ++entry) {
             w[i] += R.values()[entry];
@@ -37,11 +37,11 @@ namespace subsweep {
 }
 
 // Pr(X_{tau-}=j | X_0=i) = Z_ij (R 1)_j
-[[nodiscard]] inline num::vec pre_exit_law(view<const real> Z_i, view<const real> w) {
+[[nodiscard]] inline num::vec<real> pre_exit_law(view<const real> Z_i, view<const real> w) {
     if (Z_i.size() != w.size()) {
         throw std::invalid_argument("Z_i and R 1 must have the same size");
     }
-    num::vec probability(Z_i.size(), 0.0);
+    num::vec<real> probability(Z_i.size(), 0.0);
     real total = 0.0;
     for (idx j = 0; j < Z_i.size(); ++j) {
         probability[j] = std::max(real{0.0}, Z_i[j] * w[j]);
@@ -146,7 +146,7 @@ sample_exterior_counts(const Rates &rates, const subnetwork<State> &D,
 
 // u = Z^T rho
 template <typename Factor>
-[[nodiscard]] num::vec occupation_times(const Factor &Z, const num::vec &rho) {
+[[nodiscard]] num::vec<real> occupation_times(const Factor &Z, const num::vec<real> &rho) {
     return num::solve(num::transpose(Z), rho);
 }
 

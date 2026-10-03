@@ -32,7 +32,7 @@ num::spmat nonsymmetric_rate_matrix(idx n) {
 num::spmat symmetric_rate_matrix(idx n) {
     array<idx> rows, columns;
     array<real> values;
-    num::vec diagonal(n, 0.0);
+    num::vec<real> diagonal(n, 0.0);
     for (idx i = 0; i < n; ++i) {
         diagonal[i] = 0.15 + 0.04 * static_cast<real>(i);
     }
@@ -57,14 +57,14 @@ num::spmat symmetric_rate_matrix(idx n) {
 template <typename Factor>
 void compare_samples(const num::spmat &R, const Factor &factor, const char *name) {
     idx n = R.n_rows(), entrance = n / 2, draws = 300000;
-    num::vec w = exit_rates(R);
+    num::vec<real> w = exit_rates(R);
     two_stage_sampler sampler(factor, w);
 
-    num::vec e_i(n, 0.0);
+    num::vec<real> e_i(n, 0.0);
     e_i[entrance] = 1.0;
-    num::vec Z_i(n, 0.0);
+    num::vec<real> Z_i(n, 0.0);
     num::solve(num::transpose(factor), e_i, Z_i);
-    num::vec expected = pre_exit_law(Z_i, w);
+    num::vec<real> expected = pre_exit_law(Z_i, w);
 
     num::rng individual_random(7), aggregate_random(11);
     array<idx> individual_count(n, 0);
@@ -97,15 +97,15 @@ void compare_samples(const num::spmat &R, const Factor &factor, const char *name
 
 // the factors give the sweep's E[tau | i, j] for every i and j, and the walks
 // draw (l, j) with probability (U^{-1})_il (L^{-1})_lj w_j
-void check_exit_times_from_factors(const num::spmat &R, const num::no_pivot_lu &LU) {
+void check_exit_times_from_factors(const num::spmat &R, const num::lu_result<real> &LU) {
     idx n = R.n_rows();
-    num::vec w = exit_rates(R);
-    const num::mat &F = LU.packed;
+    num::vec<real> w = exit_rates(R);
+    const num::mat<real> &F = LU.LU;
     for (idx i = 0; i < n; ++i) {
-        num::vec e_i(n, 0.0);
+        num::vec<real> e_i(n, 0.0);
         e_i[i] = 1.0;
-        num::vec Z_i = num::solve(num::transpose(LU), e_i);
-        num::vec Z2_i = num::solve(num::transpose(LU), Z_i);
+        num::vec<real> Z_i = num::solve(num::transpose(LU), e_i);
+        num::vec<real> Z2_i = num::solve(num::transpose(LU), Z_i);
         for (idx j = 0; j < n; ++j) {
             check::close(conditional_expected_exit_time(LU, i, j),
                          conditional_expected_exit_time(Z_i, Z2_i, j),
@@ -116,16 +116,16 @@ void check_exit_times_from_factors(const num::spmat &R, const num::no_pivot_lu &
     idx entrance = n / 3, draws = 300000;
     two_stage_sampler sampler(LU, w);
     num::rng random(5);
-    num::mat count(n, n, 0.0);
+    num::mat<real> count(n, n, 0.0);
     for (idx draw = 0; draw < draws; ++draw) {
         idx l = sampler.first_stage(entrance, random);
         idx j = sampler.second_stage(l, random);
         count(l, j) += 1.0;
     }
-    num::vec U_row = detail::upper_solve(F, detail::unit_vector(n, entrance), true);
+    num::vec<real> U_row = detail::upper_solve(F, detail::unit_vector(n, entrance), true);
     for (idx l = entrance; l < n; ++l) {
         for (idx j = 0; j <= l; ++j) {
-            num::vec L_column = detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
+            num::vec<real> L_column = detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
             check::close(count(l, j) / draws, U_row[l] * L_column[l] * w[j],
                          "two stages: (l, j) follows (U^{-1})_il (L^{-1})_lj w_j", 5e-3);
         }

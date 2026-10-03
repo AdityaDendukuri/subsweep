@@ -28,7 +28,7 @@ int main() {
         subnetwork<state> D = make_subnetwork(rates, std::move(states));
 
         // rho_D is the current entrance distribution in the coordinates of D
-        num::vec rho_D(D.size(), 0.0);
+        num::vec<real> rho_D(D.size(), 0.0);
         for (const auto &[x, probability] : rho) {
             rho_D[*D.find(x)] += probability;
         }
@@ -37,8 +37,8 @@ int main() {
         auto Z = num::lu(D.matrix(), num::blocks(D.levels()));
 
         // u = Z^T rho_D and Pr(X_{tau-}=j) = u[j] (R 1)[j]
-        num::vec u = occupation_times(Z, rho_D);
-        num::vec p_pre_exit = pre_exit_law(u, exit_rates(D.matrix()));
+        num::vec<real> u = occupation_times(Z, rho_D);
+        num::vec<real> p_pre_exit = pre_exit_law(u, exit_rates(D.matrix()));
 
         // Sample and merge the unordered population at the last internal and exterior states
         array<idx> last_internal = sample_last_internal_counts(p_pre_exit, particles, random);
