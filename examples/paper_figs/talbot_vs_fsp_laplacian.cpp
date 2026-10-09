@@ -11,7 +11,7 @@ num::vec<real> reference(const num::mat<real> &Q, const num::vec<real> &p0, doub
 }
 
 num::vec<real> talbot(const num::hessenberg_resolvent &solver, const num::vec<real> &p0, double t,
-                num::idx nodes) {
+                      num::idx nodes) {
     num::array<num::cplx> density(solver.size(), num::cplx(0.0, 0.0));
     for (const auto &[shift, weight] : num::talbot_contour(t, nodes)) {
         auto solution = num::solve(num::shift(solver, shift), p0);
@@ -55,11 +55,11 @@ void plot_error_by_node_count(const num::hessenberg_resolvent &solver, const num
 
     num::plt::plot(nodes, error_inf, "L_inf error", "linespoints pt 7 lw 2 lc rgb '#1f77b4'");
     num::plt::plot(nodes, error_1, "L_1 error", "linespoints pt 5 lw 2 lc rgb '#ff7f0e'");
-    num::plt::title("Talbot convergence in the node count (t = 1)");
-    num::plt::xlabel("nodes");
-    num::plt::ylabel("error against the Krylov reference");
+    num::plt::panel_label("(a)");
+    num::plt::xlabel("Contour nodes");
+    num::plt::ylabel("Error");
     num::plt::semilogy();
-    num::plt::legend();
+    num::plt::legend("top right", 15);
 }
 
 void plot_error_by_time(const num::mat<real> &Q, const num::hessenberg_resolvent &solver,
@@ -76,11 +76,11 @@ void plot_error_by_time(const num::mat<real> &Q, const num::hessenberg_resolvent
     num::plt::plot(times, error_8, "M = 8", "lines lw 2 lc rgb '#d62728'");
     num::plt::plot(times, error_14, "M = 14", "lines lw 2 lc rgb '#2ca02c'");
     num::plt::plot(times, error_24, "M = 24", "lines lw 2 lc rgb '#9467bd'");
-    num::plt::title("Error against time");
-    num::plt::xlabel("time");
+    num::plt::panel_label("(b)");
+    num::plt::xlabel("Time");
     num::plt::ylabel("L_inf error");
     num::plt::loglog();
-    num::plt::legend();
+    num::plt::legend("top left", 15);
 }
 
 void plot_ranked_density(const num::hessenberg_resolvent &solver, const num::vec<real> &p0,
@@ -99,10 +99,10 @@ void plot_ranked_density(const num::hessenberg_resolvent &solver, const num::vec
 
     num::plt::plot(rank, exact_sorted, "Krylov reference", "lines lw 3 lc rgb '#000000'");
     num::plt::plot(rank, talbot_sorted, "Talbot (M = 14)", "points pt 6 ps 0.8 lc rgb '#1f77b4'");
-    num::plt::title("Rank-ordered density at t = 1");
-    num::plt::xlabel("state rank");
-    num::plt::ylabel("probability");
-    num::plt::legend();
+    num::plt::panel_label("(c)");
+    num::plt::xlabel("State rank");
+    num::plt::ylabel("Probability");
+    num::plt::legend("top right", 15);
 }
 
 } // namespace
@@ -117,6 +117,7 @@ int main() {
     num::vec<real> exact = reference(Q, p0, 1.0);
 
     num::plt::subplot(1, 3);
+    num::plt::figure(1500, 500, 18);
     plot_error_by_node_count(solver, p0, exact);
     num::plt::next();
     plot_error_by_time(Q, solver, p0);

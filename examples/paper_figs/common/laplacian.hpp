@@ -1,20 +1,17 @@
 // the reversible chain of a graph Laplacian, R = H^-1 L H with H = diag(sqrt pi),
-// observed through its committors: SSA, ordered, and unordered subsweep
+// observed through its committors: SSA, walker, and population subsweep
 // estimates of E[C(X_t)] from each basin, and the panels that show them
 #pragma once
 
 #include "container/util/math.hpp"
 #include "io/json.hpp"
 #include "io/sparse_json.hpp"
-#include "linear/eigen/jacobi_eig.hpp"
 #include "paper_figs/common/laplacian_chain.hpp"
 #include "plot/plot.hpp"
-#include "stats/selection.hpp"
 #include "structures/containers/indexed_priority_queue.hpp"
-#include <subsweep.hpp>
-#include <cmath>
 #include <random>
 #include <string>
+#include <subsweep.hpp>
 
 namespace subsweep::examples {
 
@@ -42,73 +39,31 @@ inline laplacian_problem load_laplacian(const std::string &path) {
     return problem;
 }
 
-// the `capacity` states nearest `origin` by stationary weight, grown from
-// the origin one neighbor at a time
-[[nodiscard]] inline array<idx>
-laplacian_neighborhood(const num::spmat &laplacian, view<const real> h, idx origin, idx capacity) {
-    idx n = laplacian.n_rows();
-    array<bool> selected(n, false);
-    num::indexed_priority_queue<real, idx, std::greater<real>> frontier(n);
+inline array<idx> laplacian_neighborhood(const laplacian_problem &problem, idx origin,
+                                         idx capacity) {
+    array<bool> selected(problem.laplacian.n_rows(), false);
+    num::indexed_priority_queue<real, idx, std::greater<real>> frontier(problem.laplacian.n_rows());
     array<idx> states;
     auto expose = [&](idx state) {
-        for (auto k = laplacian.row_ptr()[state]; k < laplacian.row_ptr()[state + 1]; ++k) {
-            idx neighbor = static_cast<idx>(laplacian.col_idx()[k]);
+        for (auto entry = problem.laplacian.row_ptr()[state];
+             entry < problem.laplacian.row_ptr()[state + 1]; ++entry) {
+            idx neighbor = static_cast<idx>(problem.laplacian.col_idx()[entry]);
             if (neighbor != state && !selected[neighbor] && !frontier.contains(neighbor)) {
-                frontier.push(neighbor, h[neighbor]);
+                frontier.push(neighbor, problem.h[neighbor]);
             }
         }
     };
     selected[origin] = true;
-    num::append(states, origin);
+    states.push_back(origin);
     expose(origin);
     while (states.size() < capacity && !frontier.empty()) {
         idx state = frontier.top_index();
         frontier.pop();
         selected[state] = true;
-        num::append(states, state);
+        states.push_back(state);
         expose(state);
     }
     return states;
-}
-
-namespace detail {
-
-// row `row` of exp(-t L) from the eigendecomposition of L
-inline num::vec<real> semigroup_row(const num::eigen_result &eigen, real time, idx row) {
-    idx n = eigen.values.size();
-    num::vec<real> result(n, 0.0);
-    for (idx mode = 0; mode < n; ++mode) {
-        real coefficient = eigen.vectors(row, mode) * std::exp(-time * eigen.values[mode]);
-        for (idx column = 0; column < n; ++column) {
-            result[column] += coefficient * eigen.vectors(column, mode);
-        }
-    }
-    return result;
-}
-
-// P(tau > t | X_0 = origin, X_tau- = exit) from the modes of L
-inline real conditional_survival(const num::eigen_result &eigen, idx origin, idx exit, real time) {
-    real numerator = 0.0, denominator = 0.0;
-    for (idx mode = 0; mode < eigen.values.size(); ++mode) {
-        real c = eigen.vectors(origin, mode) * eigen.vectors(exit, mode) / eigen.values[mode];
-        denominator += c;
-        numerator += c * std::exp(-time * eigen.values[mode]);
-    }
-    return std::clamp(numerator / denominator, 0.0, 1.0);
-}
-
-inline real sample_exit_time(const num::eigen_result &eigen, idx origin, idx exit,
-                             num::rng &random) {
-    real target = 1.0 - std::uniform_real_distribution<real>(0.0, 1.0)(random);
-    real lower = 0.0, upper = 1e-16;
-    while (conditional_survival(eigen, origin, exit, upper) > target) {
-        upper *= 2.0;
-    }
-    for (int iteration = 0; iteration < 56; ++iteration) {
-        real midpoint = 0.5 * (lower + upper);
-        (conditional_survival(eigen, origin, exit, midpoint) > target ? lower : upper) = midpoint;
-    }
-    return 0.5 * (lower + upper);
 }
 
 // the mean over per-sample curves
@@ -126,23 +81,21 @@ inline curves reduce(const array<curves> &samples, idx grid) {
     return mean;
 }
 
-} // namespace detail
-
 // one direct SSA trajectory per sample, observed at `times`
 inline curves ssa_committor_means(const laplacian_problem &problem, idx initial,
-                                         const array<real> &times, idx samples, unsigned seed) {
+                                  const array<real> &times, idx samples, unsigned seed) {
     laplacian_chain rates{problem.laplacian, problem.h};
     array<curves> per_sample(samples);
 #pragma omp parallel for schedule(static)
     for (idx sample = 0; sample < samples; ++sample) {
         num::rng random(seed + static_cast<unsigned>(sample));
-        num::multi_index state{static_cast<int>(initial)};
+        state<1> x{static_cast<int>(initial)};
         real time = 0.0;
         for (idx k = 0; k < times.size();) {
-            array<num::multi_index> destinations;
+            array<state<1>> destinations;
             array<real> jump_rates;
             real total = 0.0;
-            for (const auto &[destination, rate] : rates.transitions(state)) {
+            for (const auto &[destination, rate] : rates.transitions(x)) {
                 num::append(destinations, destination);
                 num::append(jump_rates, rate);
                 total += rate;
@@ -150,121 +103,91 @@ inline curves ssa_committor_means(const laplacian_problem &problem, idx initial,
             real next = time + std::exponential_distribution<real>(total)(random);
             for (; k < times.size() && times[k] < next; ++k) {
                 for (idx j = 0; j < committor_count; ++j) {
-                    num::append(per_sample[sample][j], problem.committors[state[0]][j]);
+                    num::append(per_sample[sample][j], problem.committors[x[0]][j]);
                 }
             }
-            state = destinations[num::sample_categorical(view<const real>(jump_rates), random)];
+            x = destinations[num::sample_categorical(view<const real>(jump_rates), random)];
             time = next;
         }
     }
-    return detail::reduce(per_sample, times.size());
+    return reduce(per_sample, times.size());
 }
 
-// one ordered walker per sample on windows of `capacity` states around its
-// current state; within a sweep the state at an observation time is drawn
-// from the bridge between entry and sampled exit
-inline curves ordered_committor_means(const laplacian_problem &problem, idx initial,
-                                             const array<real> &times, idx samples, unsigned seed,
-                                             idx capacity) {
-    laplacian_chain rates{problem.laplacian, problem.h};
+inline curves walker_committor_means(const laplacian_problem &problem, idx initial,
+                                     const array<real> &times, idx samples, unsigned seed,
+                                     idx capacity) {
+    laplacian_chain rate_oracle{problem.laplacian, problem.h};
     array<curves> per_sample(samples);
 #pragma omp parallel for schedule(dynamic)
     for (idx sample = 0; sample < samples; ++sample) {
         num::rng random(seed + static_cast<unsigned>(sample));
-        idx current = initial;
+        state<1> current{static_cast<int>(initial)};
         real time = 0.0;
         for (idx k = 0; k < times.size();) {
-            array<idx> window =
-                laplacian_neighborhood(problem.laplacian, problem.h, current, capacity);
-            array<num::multi_index> states;
-            for (idx state : window) {
-                num::append(states, num::multi_index{static_cast<int>(state)});
+            array<state<1>> states;
+            for (idx i : laplacian_neighborhood(problem, static_cast<idx>(current[0]), capacity)) {
+                states.push_back(state<1>{static_cast<int>(i)});
             }
-            num::vec<real> h(window.size());
-            for (idx i = 0; i < window.size(); ++i) {
-                h[i] = problem.h[window[i]];
+            array<real> observation_times;
+            for (idx observation = k; observation < times.size(); ++observation) {
+                observation_times.push_back(times[observation] - time);
             }
-            subnetwork D = make_subnetwork(rates, std::move(states));
-            idx initial_row = *D.find(num::multi_index{static_cast<int>(current)});
-            auto Z = num::cholesky(D.matrix(), h);
-            num::vec<real> e_i(D.size(), 0.0);
-            e_i[initial_row] = 1.0;
-            num::vec<real> Z_i = num::solve(num::transpose(Z), e_i);
-            num::vec<real> w = exit_rates(D.matrix());
-            num::vec<real> p_pre_exit = pre_exit_law(Z_i, w);
-            idx pre_exit = num::sample_categorical(p_pre_exit, random);
-            num::mat<real> symmetric = num::dense(D.matrix());
-            for (idx i = 0; i < D.size(); ++i) {
-                for (idx j = 0; j < D.size(); ++j) {
-                    symmetric(i, j) *= problem.h[window[i]] / problem.h[window[j]];
-                }
-            }
-            num::eigen_result eigen = num::eig_sym(num::assume_symmetric(symmetric));
-            real waiting = detail::sample_exit_time(eigen, initial_row, pre_exit, random);
-            for (; k < times.size() && times[k] < time + waiting; ++k) {
-                num::vec<real> left = detail::semigroup_row(eigen, times[k] - time, initial_row);
-                num::vec<real> right = detail::semigroup_row(eigen, time + waiting - times[k], pre_exit);
-                num::vec<real> bridge(D.size(), 0.0);
-                for (idx s = 0; s < D.size(); ++s) {
-                    bridge[s] = std::max(0.0, left[s] * right[s]);
-                }
-                idx at = window[num::sample_categorical(view<const real>(bridge), random)];
+            auto sweep = sample_reversible_sweep(
+                rate_oracle, std::move(states), current, observation_times,
+                [&](const state<1> &x) { return problem.h[static_cast<idx>(x[0])]; }, random);
+            for (const state<1> &x : sweep.interior_states) {
                 for (idx j = 0; j < committor_count; ++j) {
-                    num::append(per_sample[sample][j], problem.committors[at][j]);
+                    per_sample[sample][j].push_back(problem.committors[x[0]][j]);
                 }
+                ++k;
             }
-            current = static_cast<idx>(rates.sample_exit(D.state(pre_exit), D, random)[0]);
-            time += waiting;
+            current = sweep.first_exterior;
+            time += sweep.exit_time;
         }
     }
-    return detail::reduce(per_sample, times.size());
+    return reduce(per_sample, times.size());
 }
 
-// the unordered chain from `initial` with subnetworks of `capacity` states and
-// `capacity` resampled particles, and its reconstructed committor means at `times`
-inline curves unordered_committor_means(const laplacian_problem &problem, idx initial,
-                                        const array<real> &times, int count, idx capacity,
-                                        unsigned seed) {
-    sweep_settings settings{.capacity = capacity,
-                            .regime = regime::sparse,
-                            .seed = seed,
-                            .samples = capacity,
-                            .negligible_mass = 1e-6};
-    laplacian_chain rates{problem.laplacian, problem.h};
-    auto chain =
-        unordered_subsweep(rates, num::multi_index{static_cast<int>(initial)}, count, settings);
+inline curves population_committor_means(const laplacian_problem &problem, idx initial,
+                                         const array<real> &times, int count,
+                                         const sweep_settings &settings) {
+    laplacian_chain rate_oracle{problem.laplacian, problem.h};
+    array<state<1>> initial_subnetwork;
+    for (idx i : laplacian_neighborhood(problem, initial, settings.capacity)) {
+        initial_subnetwork.push_back(state<1>{static_cast<int>(i)});
+    }
+    auto sequence = subsweep_population(rate_oracle, state<1>{static_cast<int>(initial)}, count,
+                                        std::move(initial_subnetwork), settings);
     curves result;
     for (real time : times) {
-        auto density = reconstruct_density(chain, num::talbot_contour(time, 14));
+        auto density = reconstruct_density(sequence, num::talbot_contour(time, 14));
         for (idx j = 0; j < committor_count; ++j) {
             real mean = 0.0;
             for (idx k = 0; k < density.states.size(); ++k) {
                 mean += density.probability[k] * problem.committors[density.states[k][0]][j];
             }
-            num::append(result[j], mean);
+            result[j].push_back(mean);
         }
     }
     return result;
 }
 
-inline void plot_curves(const array<real> &times, const curves &c, const std::string &style,
-                        bool ordered) {
+inline void plot_curves(const array<real> &times, const curves &c, const std::string &style, bool) {
     for (idx j = 0; j < committor_count; ++j) {
-        num::plt::plot(times, c[j], ordered ? "C" + std::to_string(j + 1) : std::string{},
-                       style + " lc " + std::to_string(j + 1));
+        num::plt::plot(times, c[j], "", style + " lc " + std::to_string(j + 1));
     }
 }
 
-inline void finish_panel(idx basin) {
-    num::plt::title("start in basin " + std::to_string(basin + 1));
-    num::plt::xlabel("time");
-    num::plt::ylabel("committor expectation");
+inline void finish_panel(idx panel, idx panel_count) {
+    std::string label = "(";
+    label.push_back(static_cast<char>('a' + panel));
+    label += ")";
+    num::plt::panel_label(label);
+    num::plt::xlabel("Time");
+    num::plt::ylabel("Committor expectation");
     num::plt::semilogx();
     num::plt::ylim(-0.02, 1.02);
-    if (basin == 0) {
-        num::plt::legend("bottom left");
-    }
-    if (basin + 1 < committor_count) {
+    if (panel + 1 < panel_count) {
         num::plt::next();
     }
 }

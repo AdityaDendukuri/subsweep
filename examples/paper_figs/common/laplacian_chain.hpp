@@ -15,52 +15,14 @@ class laplacian_chain {
   public:
     laplacian_chain(const num::spmat &laplacian, view<const real> h) : L_(laplacian), h_(h) {}
 
-    // the transitions a -> b into D, from the off-diagonal entries of row a of L
-    [[nodiscard]] array<std::pair<idx, real>> outgoing(const state &x,
-                                                       const subnetwork<state> &D) const {
-        array<std::pair<idx, real>> result;
-        for (const auto &[y, rate] : transitions(x)) {
-            if (const auto j = D.find(y)) {
-                result.push_back({*j, rate});
-            }
-        }
-        return result;
+    [[nodiscard]] auto add_to_subnetwork(const state<1> &x, const subnetwork<state<1>> &D) const {
+        return std::tuple{total_rate(x), outgoing(x, D), incoming(x, D)};
     }
 
-    // the transitions a -> b from D. L is symmetric, so row b lists b's
-    // neighbors a, and L(b,a) = L(a,b)
-    [[nodiscard]] array<std::pair<idx, real>> incoming(const state &x,
-                                                       const subnetwork<state> &D) const {
-        idx b = static_cast<idx>(x[0]);
-        array<std::pair<idx, real>> result;
-        for (auto k = L_.row_ptr()[b]; k < L_.row_ptr()[b + 1]; ++k) {
-            idx a = static_cast<idx>(L_.col_idx()[k]);
-            if (a == b) {
-                continue;
-            }
-            if (const auto j = D.find(state{static_cast<int>(a)})) {
-                real rate = -static_cast<real>(L_.values()[k]) * h_[b] / h_[a];
-                if (rate > 0.0) {
-                    result.push_back({*j, rate});
-                }
-            }
-        }
-        return result;
-    }
-
-    // the rate of leaving a, to any vertex
-    [[nodiscard]] real total_rate(const state &x) const {
-        real total = 0.0;
-        for (const auto &[y, rate] : transitions(x)) {
-            total += rate;
-        }
-        return total;
-    }
-
-    // a vertex outside D that a jumps to
-    [[nodiscard]] state sample_exit(const state &x, const subnetwork<state> &D,
-                                    num::rng &random) const {
-        array<state> boundary;
+    // a vertex exterior to D that a jumps to
+    [[nodiscard]] state<1> sample_exterior(const state<1> &x, idx, const subnetwork<state<1>> &D,
+                                           num::rng &random) const {
+        array<state<1>> boundary;
         array<real> weight;
         for (const auto &[y, rate] : transitions(x)) {
             if (!D.find(y)) {
@@ -72,24 +34,62 @@ class laplacian_chain {
     }
 
     // every transition out of a: the off-diagonal entries of row a of L
-    [[nodiscard]] array<std::pair<state, real>> transitions(const state &x) const {
+    [[nodiscard]] array<std::pair<state<1>, real>> transitions(const state<1> &x) const {
         idx a = static_cast<idx>(x[0]);
-        array<std::pair<state, real>> result;
+        array<std::pair<state<1>, real>> result;
         for (auto k = L_.row_ptr()[a]; k < L_.row_ptr()[a + 1]; ++k) {
             idx b = static_cast<idx>(L_.col_idx()[k]);
             real rate = -static_cast<real>(L_.values()[k]) * h_[b] / h_[a];
             if (b != a && rate > 0.0) {
-                result.push_back({state{static_cast<int>(b)}, rate});
+                result.push_back({state<1>{static_cast<int>(b)}, rate});
             }
         }
         return result;
     }
 
   private:
+    [[nodiscard]] num::real total_rate(const state<1> &x) const {
+        real total = 0.0;
+        for (const auto &transition : transitions(x)) {
+            total += transition.second;
+        }
+        return total;
+    }
+
+    [[nodiscard]] num::array<std::pair<num::idx, num::real>>
+    outgoing(const state<1> &x, const subnetwork<state<1>> &D) const {
+        array<std::pair<idx, real>> rates;
+        for (const auto &[y, rate] : transitions(x)) {
+            if (const auto j = D.find(y)) {
+                rates.push_back({*j, rate});
+            }
+        }
+        return rates;
+    }
+
+    [[nodiscard]] num::array<std::pair<num::idx, num::real>>
+    incoming(const state<1> &x, const subnetwork<state<1>> &D) const {
+        idx b = static_cast<idx>(x[0]);
+        array<std::pair<idx, real>> rates;
+        for (auto k = L_.row_ptr()[b]; k < L_.row_ptr()[b + 1]; ++k) {
+            idx a = static_cast<idx>(L_.col_idx()[k]);
+            if (a == b) {
+                continue;
+            }
+            if (const auto j = D.find(state<1>{static_cast<int>(a)})) {
+                real rate = -static_cast<real>(L_.values()[k]) * h_[b] / h_[a];
+                if (rate > 0.0) {
+                    rates.push_back({*j, rate});
+                }
+            }
+        }
+        return rates;
+    }
+
     const num::spmat &L_;
     view<const real> h_;
 };
 
-static_assert(listed_oracle<laplacian_chain, state>);
+static_assert(listed_oracle<laplacian_chain, state<1>>);
 
 } // namespace subsweep::examples

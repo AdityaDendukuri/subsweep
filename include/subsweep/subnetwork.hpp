@@ -14,94 +14,93 @@ namespace subsweep {
 template <typename State>
 class subnetwork;
 
-template <typename State, rate_oracle<State> Rates>
+template <typename State, detail::oracle<State> Rates>
 void update_subnetwork(subnetwork<State> &D, array<State> next, const Rates &rates);
 
-// D and R; a retained state keeps its slot and its entries of R
+// D and R; a retained state keeps its row and its entries of R
 template <typename State>
 class subnetwork {
   public:
     [[nodiscard]] idx size() const {
-        require_no_holes();
+        require_compact_rows();
         return states_.size();
     }
     [[nodiscard]] const State &state(idx i) const { return states_[i]; }
     [[nodiscard]] view<const State> states() const {
-        require_no_holes();
+        require_compact_rows();
         return states_;
     }
 
     [[nodiscard]] std::optional<idx> find(const State &x) const {
-        auto found = slot_.find(x);
-        return found == slot_.end() ? std::nullopt : std::optional<idx>(found->second);
+        auto found = row_of_.find(x);
+        return found == row_of_.end() ? std::nullopt : std::optional<idx>(found->second);
     }
 
     // R, with R_ij = -rate(i -> j) off the diagonal and R_ii the total rate out of i
     [[nodiscard]] const num::spmat &matrix() const;
 
-    // the level of each slot, when the rate oracle has levels
+    // the level of each row, when the rate oracle has levels
     [[nodiscard]] view<const idx> levels() const { return level_; }
 
-    // the slots whose state changed in the last update
+    // the rows whose state changed in the last update
     [[nodiscard]] array<idx> changed() const {
-        require_no_holes();
-        return num::filter(size(), [&](idx i) {
-            return i >= previous_.size() || !(states_[i] == previous_[i]);
-        });
+        require_compact_rows();
+        return num::filter(
+            size(), [&](idx i) { return i >= previous_.size() || !(states_[i] == previous_[i]); });
     }
-    // whether slot i holds a state that entered D in the last update
+    // whether row i holds a state that entered D in the last update
     [[nodiscard]] bool entered(idx i) const { return !previous_set_.contains(states_[i]); }
 
   private:
-    template <typename S, rate_oracle<S> Rates>
+    template <typename S, detail::oracle<S> Rates>
     friend void update_subnetwork(subnetwork<S> &D, array<S> next, const Rates &rates);
 
-    // the steps of an update: empty a slot, fill the lowest empty slot, compact
-    template <rate_oracle<State> Rates>
+    // The steps of an update: empty a row, fill the lowest empty row, and compact.
+    template <detail::oracle<State> Rates>
     void add(State x, const Rates &rates);
     void remove(const State &x);
-    void close_holes();
+    void compact_rows();
     // remember the current states, for `changed` and `entered`
     void remember_states() {
         previous_.assign(states_.begin(), states_.end());
         previous_set_ = unordered_set<State>(states_.begin(), states_.end());
     }
 
-    void require_no_holes() const {
-        if (!holes_.empty()) {
+    void require_compact_rows() const {
+        if (!empty_rows_.empty()) {
             throw std::logic_error("during an update a rate oracle may only call find");
         }
     }
     // R_ij += value for i != j
     void accumulate(idx i, idx j, real value);
-    // rename slot `from` to `to` in every entry that refers to it
-    void move_slot(idx from, idx to);
+    // Rename row `from` to `to` in every entry that refers to it.
+    void move_row(idx from, idx to);
 
     array<State> states_;
-    unordered_map<State, idx> slot_;
+    unordered_map<State, idx> row_of_;
     // (j, R_ij) of each row, the rows with an entry in each column, and R_ii
     array<array<std::pair<idx, real>>> row_;
     array<array<idx>> column_;
     array<real> diagonal_;
     array<idx> level_;
-    // the empty slots, lowest first
-    num::set<idx> holes_;
+    // The empty rows, lowest first.
+    num::set<idx> empty_rows_;
     array<State> previous_;
     unordered_set<State> previous_set_;
     mutable std::optional<num::spmat> R_;
 };
 
 template <typename State>
-template <rate_oracle<State> Rates>
+template <detail::oracle<State> Rates>
 void subnetwork<State>::add(State x, const Rates &rates) {
     if (find(x)) {
         throw std::invalid_argument("the state is already in the subnetwork");
     }
-    // the lowest empty slot, or a new one
+    // The lowest empty row, or a new one.
     idx i = states_.size();
-    if (!holes_.empty()) {
-        i = *holes_.begin();
-        holes_.erase(holes_.begin());
+    if (!empty_rows_.empty()) {
+        i = *empty_rows_.begin();
+        empty_rows_.erase(empty_rows_.begin());
     } else {
         states_.emplace_back();
         row_.emplace_back();
@@ -111,11 +110,19 @@ void subnetwork<State>::add(State x, const Rates &rates) {
             level_.push_back(0);
         }
     }
-    slot_[x] = i;
+    row_of_[x] = i;
     states_[i] = std::move(x);
     R_.reset();
 
-    real total = rates.total_rate(states_[i]);
+    auto entries = [&] {
+        if constexpr (rate_oracle<Rates, State>) {
+            return rates.add_to_subnetwork(states_[i], *this);
+        } else {
+            return std::tuple{rates.total_rate(states_[i]), rates.outgoing(states_[i], *this),
+                              rates.incoming(states_[i], *this)};
+        }
+    }();
+    auto &[total, outgoing, incoming] = entries;
     if (!(total >= 0.0)) {
         throw std::invalid_argument("total rates must be nonnegative");
     }
@@ -134,8 +141,8 @@ void subnetwork<State>::add(State x, const Rates &rates) {
         }
     };
     auto check_rate = [&](idx j, real rate) {
-        if (j >= states_.size() || holes_.contains(j)) {
-            throw std::invalid_argument("the rate oracle returned a slot outside the subnetwork");
+        if (j >= states_.size() || empty_rows_.contains(j)) {
+            throw std::invalid_argument("the rate oracle returned a row outside the subnetwork");
         }
         if (!(rate >= 0.0)) {
             throw std::invalid_argument("transition rates must be nonnegative");
@@ -148,7 +155,7 @@ void subnetwork<State>::add(State x, const Rates &rates) {
 
     // row i: the transitions x -> D[j]
     real inside = 0.0;
-    for (auto [j, rate] : rates.outgoing(states_[i], *this)) {
+    for (auto [j, rate] : outgoing) {
         check_rate(j, rate);
         if (rate > 0.0) {
             accumulate(i, j, -rate);
@@ -159,7 +166,7 @@ void subnetwork<State>::add(State x, const Rates &rates) {
         throw std::invalid_argument("the rates into the subnetwork exceed the total rate");
     }
     // column i: the transitions D[j] -> x
-    for (auto [j, rate] : rates.incoming(states_[i], *this)) {
+    for (auto [j, rate] : incoming) {
         check_rate(j, rate);
         if (rate > 0.0) {
             accumulate(j, i, -rate);
@@ -183,22 +190,22 @@ void subnetwork<State>::remove(const State &x) {
     }
     row_[i].clear();
     column_[i].clear();
-    slot_.erase(x);
-    holes_.insert(i);
+    row_of_.erase(x);
+    empty_rows_.insert(i);
 }
 
 template <typename State>
-void subnetwork<State>::close_holes() {
-    // the states past the new size fill the empty slots below it, both in ascending order
-    idx n = states_.size() - holes_.size();
-    array<idx> from =
-        num::filter(states_.size(), [&](idx s) { return s >= n && !holes_.contains(s); });
-    array<idx> to = num::filter(n, [&](idx s) { return holes_.contains(s); });
+void subnetwork<State>::compact_rows() {
+    // States past the new size fill empty rows below it, both in ascending order.
+    idx n = states_.size() - empty_rows_.size();
+    array<idx> from = num::filter(states_.size(),
+                                  [&](idx row) { return row >= n && !empty_rows_.contains(row); });
+    array<idx> to = num::filter(n, [&](idx row) { return empty_rows_.contains(row); });
     for (idx k = 0; k < from.size(); ++k) {
         idx a = from[k], b = to[k];
-        move_slot(a, b);
+        move_row(a, b);
         states_[b] = std::move(states_[a]);
-        slot_[states_[b]] = b;
+        row_of_[states_[b]] = b;
         row_[b] = std::move(row_[a]);
         column_[b] = std::move(column_[a]);
         diagonal_[b] = diagonal_[a];
@@ -213,13 +220,13 @@ void subnetwork<State>::close_holes() {
     if (!level_.empty()) {
         level_.resize(n);
     }
-    holes_.clear();
+    empty_rows_.clear();
     R_.reset();
 }
 
 template <typename State>
 const num::spmat &subnetwork<State>::matrix() const {
-    require_no_holes();
+    require_compact_rows();
     if (!R_) {
         array<idx> rows, columns;
         array<real> values;
@@ -251,7 +258,7 @@ void subnetwork<State>::accumulate(idx i, idx j, real value) {
 }
 
 template <typename State>
-void subnetwork<State>::move_slot(idx from, idx to) {
+void subnetwork<State>::move_row(idx from, idx to) {
     for (auto [j, value] : row_[from]) {
         std::replace(column_[j].begin(), column_[j].end(), from, to);
     }
@@ -264,13 +271,12 @@ void subnetwork<State>::move_slot(idx from, idx to) {
     }
 }
 
-// make D exactly `next`, keeping each retained state's slot when it can
-template <typename State, rate_oracle<State> Rates>
+// Make D exactly `next`, keeping each retained state's row when possible.
+template <typename State, detail::oracle<State> Rates>
 void update_subnetwork(subnetwork<State> &D, array<State> next, const Rates &rates) {
     D.remember_states();
     unordered_set<State> wanted(next.begin(), next.end());
-    array<idx> leaving =
-        num::filter(D.size(), [&](idx i) { return !wanted.contains(D.state(i)); });
+    array<idx> leaving = num::filter(D.size(), [&](idx i) { return !wanted.contains(D.state(i)); });
     array<State> leaving_states;
     for (idx i : leaving) {
         leaving_states.push_back(D.state(i));
@@ -283,14 +289,14 @@ void update_subnetwork(subnetwork<State> &D, array<State> next, const Rates &rat
             D.add(std::move(x), rates);
         }
     }
-    D.close_holes();
+    D.compact_rows();
     if (D.size() == 0) {
         throw std::invalid_argument("a subnetwork must contain at least one state");
     }
 }
 
-// D and R for `states`, with every slot new
-template <typename State, rate_oracle<State> Rates>
+// D and R for `states`, with every row new
+template <typename State, detail::oracle<State> Rates>
 [[nodiscard]] subnetwork<State> make_subnetwork(const Rates &rates, array<State> states) {
     subnetwork<State> D;
     update_subnetwork(D, std::move(states), rates);

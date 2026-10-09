@@ -1,23 +1,23 @@
-// Michaelis--Menten density from unordered subsweep, compared with FSP
 #include "paper_figs/common/models.hpp"
 #include "plot/plot.hpp"
 #include <map>
 #include <numerics.hpp>
+#include <string>
 #include <subsweep.hpp>
 
 using namespace subsweep;
 using namespace subsweep::examples;
 
-distribution<state> reference_density(const reaction_network<> &rates, real final_time) {
+distribution<state<4>> reference_density(const reaction_network<4> &rates, real final_time) {
     // S + C + P = 50 and E + C = 10 keep the reachable space small enough for FSP
-    array<state> states;
+    array<state<4>> states;
     for (int complex = 0; complex <= 10; ++complex) {
         for (int product = 0; product <= 50 - complex; ++product) {
             states.push_back({50 - complex - product, 10 - complex, complex, product});
         }
     }
 
-    unordered_map<state, idx> row;
+    unordered_map<state<4>, idx> row;
     for (idx i = 0; i < states.size(); ++i) {
         row.emplace(states[i], i);
     }
@@ -36,7 +36,7 @@ distribution<state> reference_density(const reaction_network<> &rates, real fina
     return {std::move(states), std::move(p)};
 }
 
-std::map<int, real> marginal(const distribution<state> &density, idx species) {
+std::map<int, real> marginal(const distribution<state<4>> &density, idx species) {
     std::map<int, real> result;
     for (idx i = 0; i < density.states.size(); ++i) {
         result[density.states[i][species]] += density.probability[i];
@@ -44,9 +44,11 @@ std::map<int, real> marginal(const distribution<state> &density, idx species) {
     return result;
 }
 
-void plot_marginals(const distribution<state> &density, const distribution<state> &reference) {
+void plot_marginals(const distribution<state<4>> &density,
+                    const distribution<state<4>> &reference) {
     const char *names[] = {"S", "E", "C", "P"};
-    num::plt::subplot(2, 2);
+    num::plt::subplot(1, 4);
+    num::plt::figure(1880, 470, 18);
     for (idx species = 0; species < 4; ++species) {
         array<real> reference_x, reference_y, sweep_x, sweep_y;
         for (const auto &[count, value] : marginal(reference, species)) {
@@ -57,28 +59,31 @@ void plot_marginals(const distribution<state> &density, const distribution<state
             sweep_x.push_back(count);
             sweep_y.push_back(value);
         }
-        num::plt::plot(reference_x, reference_y, "FSP", "lines lw 2");
-        num::plt::plot(sweep_x, sweep_y, "Unordered subsweep", "boxes");
-        num::plt::xlabel(names[species]);
-        num::plt::ylabel("probability");
-        num::plt::legend();
+        num::plt::plot(reference_x, reference_y, "",
+                       "linespoints pt 7 ps 0.8 lw 2.5 lc rgb '#355f8a'");
+        num::plt::plot(sweep_x, sweep_y, "", "points pt 13 ps 1.2 lw 2 lc rgb '#d45d3f'");
+        num::plt::panel_label(std::string("(") + char('a' + species) + ") " + names[species]);
+        num::plt::xlabel("Molecule count");
+        num::plt::ylabel("Probability");
+        real left = std::min(reference_x.front(), sweep_x.front()) - 0.5;
+        real right = std::max(reference_x.back(), sweep_x.back()) + 0.5;
+        num::plt::xlim(left, right);
         if (species < 3) {
             num::plt::next();
         }
     }
-    num::plt::savefig("michaelis_menten.png");
+    num::plt::savefig("michaelis_menten_row.png");
 }
 
 int main() {
-    auto rates = michaelis_menten();
+    auto rate_oracle = michaelis_menten();
     constexpr real final_time = 10.0;
     constexpr int sweeps = 30;
-    // small unstructured subnetworks suit the dense regime
     sweep_settings settings{
         .capacity = 60, .depth = 1, .regime = regime::dense, .negligible_mass = 1e-6};
-    auto sequence = unordered_subsweep(rates, michaelis_menten_initial, sweeps, settings);
-    distribution<state> density =
+    auto sequence = subsweep_population(rate_oracle, michaelis_menten_initial, sweeps, settings);
+    distribution<state<4>> density =
         reconstruct_density(sequence, num::talbot_contour(final_time, 24));
 
-    plot_marginals(density, reference_density(rates, final_time));
+    plot_marginals(density, reference_density(rate_oracle, final_time));
 }

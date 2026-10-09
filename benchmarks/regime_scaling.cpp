@@ -1,9 +1,8 @@
-// wall time of 1,000 ordered sweeps of one Oregonator walker in each of the
+// wall time of 1,000 walker sweeps of one Oregonator walker in each of the
 // three regimes, against the capacity. Each factorization receives the previous
 // factor: dense corrects by Woodbury, block refactors from the first changed
 // level, and sparse refactors every sweep
 #include "paper_figs/common/models.hpp"
-#include <subsweep.hpp>
 #include "plot/plot.hpp"
 #include <algorithm>
 #include <chrono>
@@ -11,6 +10,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <subsweep.hpp>
 
 using namespace subsweep;
 using namespace subsweep::examples;
@@ -22,7 +22,7 @@ constexpr unsigned seed = 42;
 
 // the wall time and the number of reused factors
 template <typename ComputeZ>
-std::pair<double, idx> run(const reaction_network<level_function> &rates, idx capacity,
+std::pair<double, idx> run(const reaction_network<3, level_function<3>> &rates, idx capacity,
                            ComputeZ compute_Z) {
     sweep_settings settings{.capacity = capacity,
                             .depth = 1,
@@ -42,12 +42,12 @@ std::pair<double, idx> run(const reaction_network<level_function> &rates, idx ca
     };
     // the sweep's own loop, so that the reuse of each factor can be counted
     auto start = std::chrono::steady_clock::now();
-    auto trajectories = detail::ordered_sweeps(
-        rates, oregonator_initial, 1, std::numeric_limits<real>::infinity(),
-        detail::capacity_selection<state>(rates, settings), counted, settings.sweep_limit,
-        settings.negligible_rate, settings.seed).trajectories;
-    double wall =
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    auto trajectories =
+        sweep_walkers(rates, oregonator_initial, 1, std::numeric_limits<real>::infinity(),
+                      capacity_selection<state<3>>(rates, settings), counted, settings.sweep_limit,
+                      settings.negligible_rate, settings.seed)
+            .trajectories;
+    double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     if (trajectories.front().states.size() < sweeps + 1) {
         throw std::runtime_error("the walker did not complete every sweep");
     }
@@ -55,7 +55,7 @@ std::pair<double, idx> run(const reaction_network<level_function> &rates, idx ca
 }
 
 template <typename ComputeZ>
-std::pair<double, idx> median(const reaction_network<level_function> &rates, idx capacity,
+std::pair<double, idx> median(const reaction_network<3, level_function<3>> &rates, idx capacity,
                               ComputeZ compute_Z) {
     std::array<std::pair<double, idx>, 3> runs;
     for (auto &m : runs) {

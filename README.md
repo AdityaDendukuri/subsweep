@@ -1,23 +1,44 @@
 # subsweep
 
-`subsweep` implements ordered and unordered subnetwork sweeping for locally finite
-continuous-time Markov chains.
+```cpp
+#include <subsweep.hpp>
+using namespace subsweep;
+```
 
 ## Rate oracle
 
-A `rate_oracle` supplies the entries of the truncated rate matrix on a chosen subnetwork
-`D` and samples one transition out of `D`.
+A state must be regular and hashable. `subsweep::state<N>` provides an integer-lattice state.
 
-- `rate_oracle.incoming(x, D)`: transitions `D[j] -> x` as `(j, rate)`.
-- `rate_oracle.outgoing(x, D)`: transitions `x -> D[j]` as `(j, rate)`.
-- `rate_oracle.total_rate(x)`: total rate leaving `x`.
-- `rate_oracle.sample_exit(x, D, random)`: one state outside `D`, sampled by rate.
+The rate oracle adds one state to a subnetwork and samples its first exterior state:
 
-The optional `level(x)` enables the block regime. The optional `transitions(x)` enables
-automatic growth by reaction layers. Neither sweep requires `transitions(x)` to sample an
-exit.
+```cpp
+std::tuple<
+    num::real,
+    num::array<std::pair<num::idx, num::real>>,
+    num::array<std::pair<num::idx, num::real>>>
+add_to_subnetwork(State x, const subnetwork<State>& D) const;
 
-A reaction network provides this interface directly:
+State sample_exterior(State x, num::idx i,
+                      const subnetwork<State>& D, num::rng& random) const;
+```
+
+`add_to_subnetwork` returns the total rate out of `x`, the rates from `x` to rows of `D`, and
+the rates from rows of `D` to `x`. Each interior rate is represented by `(row, rate)`. The
+argument `i` is the row of `x` in `D`.
+
+The equivalent split interface is also accepted:
+
+```cpp
+num::real total_rate(State x) const;
+num::array<std::pair<num::idx, num::real>>
+outgoing(State x, const subnetwork<State>& D) const;
+num::array<std::pair<num::idx, num::real>>
+incoming(State x, const subnetwork<State>& D) const;
+State sample_exterior(State x, num::idx i,
+                      const subnetwork<State>& D, num::rng& random) const;
+```
+
+A reaction network supplies this interface directly:
 
 ```cpp
 auto rate_oracle = reaction_network{
@@ -29,76 +50,63 @@ auto rate_oracle = reaction_network{
 ## Sweeps
 
 ```cpp
-sweep_settings settings{.capacity = 120, .depth = 1, .regime = regime::block};
+sweep_settings settings{
+    .capacity = 120,
+    .depth = 1,
+    .regime = regime::block,
+};
 
-auto ordered =
-    ordered_subsweep(rate_oracle, initial, walkers, final_time, settings);
+auto walkers =
+    subsweep_walkers(rate_oracle, initial, walker_count, final_time, settings);
 
-auto unordered =
-    unordered_subsweep(rate_oracle, initial, sweeps, settings);
+auto population =
+    subsweep_population(rate_oracle, initial, sweep_count, settings);
 
 auto density =
-    reconstruct_density(unordered, num::talbot_contour(time, 24));
+    reconstruct_density(population, num::talbot_contour(time, 24));
 ```
 
-`capacity` bounds the subnetwork size, `depth` controls optional reaction-layer growth, and
-`regime` selects the linear algebra. Ordered settings also include `sweep_limit`; unordered
-settings include `samples` and `negligible_mass`.
+`capacity` is the largest subnetwork size. `depth` requests reaction-layer growth when the
+oracle supplies `transitions(x)`.
 
-The three computational regimes are:
+## Computational regimes
 
-- `dense`: no-pivot LU/Cholesky with Woodbury reuse.
-- `block`: block LU/Cholesky with prefix reuse for a leveled `rate_oracle`.
-- `sparse`: sparse LU/Cholesky, refactored each sweep.
-
-## User-written loops
-
-The public operations follow the equations in the paper. An ordered sweep samples one last
-internal state and then one exterior state:
+Select the linear algebra through `sweep_settings::regime`:
 
 ```cpp
-auto p_pre_exit = pre_exit_law(Z_i, exit_rates(D.matrix()));
-idx j = sample_last_internal_state(p_pre_exit, random);
-auto next = sample_exterior_state(rate_oracle, D, j, random);
+settings.regime = regime::dense;
+settings.regime = regime::block;
+settings.regime = regime::sparse;
+settings.regime = regime::automatic;
 ```
 
-An unordered sweep applies the same law to a population:
+- `dense` uses unpivoted dense LU and Woodbury reuse.
+- `block` uses block-tridiagonal LU and prefix reuse. The oracle must supply `level(x)`.
+- `sparse` uses sparse LU and refactorizes each subnetwork.
+
+`automatic` selects `block` when `level(x)` is available and `sparse` otherwise.
+
+## Factor sampling
+
+Pass a `factor_sampler` to the boundary operation to use the two-stage factor construction:
 
 ```cpp
-auto u = occupation_times(Z, rho_D);
-auto p_pre_exit = pre_exit_law(u, exit_rates(D.matrix()));
-auto last_internal = sample_last_internal_counts(p_pre_exit, particles, random);
-auto exterior = sample_exterior_counts(rate_oracle, D, last_internal, random);
+auto LU = num::lu(D.matrix(), num::no_pivot);
+factor_sampler factors(LU, exit_rates(D));
+
+auto first_exterior_counts =
+    sample_boundary_counts(rate_oracle, D, rho_D, walker_count, factors, random);
 ```
 
-`make_subnetwork(rate_oracle, states)` constructs `D`. The examples show complete ordered
-and unordered loops.
+## Cut-time scores
 
-## Sampling from factors
+Select AC2 for the solves and randomized inverse-diagonal estimate:
 
-The experimental `two_stage_sampler(LU, w)` samples the last internal state directly from a
-no-pivot LU or Cholesky factor. It exposes `first_stage`, `second_stage`, and
-`sample_counts`. The first-moment functions are `first_stage_time`,
-`second_stage_time`, and `conditional_expected_exit_time`.
-
-## Examples
-
-- `oregonator_trajectory.cpp`: explicit ordered loop.
-- `oregonator_unordered.cpp`: explicit unordered population loop.
-- `oregonator_ordered.cpp`: several ordered trajectories sharing subnetworks.
-- `grid_drift.cpp`: a custom `rate_oracle`.
-- `paper_figs/`: manuscript experiments.
-
-## Build
-
-```bash
-git clone --recursive https://github.com/AdityaDendukuri/markov_chain_subsweeping.git
-cd markov_chain_subsweeping
-cmake -S . -B build -DSUBSWEEP_BUILD_EXAMPLES=ON
-cmake --build build
-ctest --test-dir build
+```cpp
+auto scores = approximate_cut_time_scores(
+    D, rho_D,
+    {.preconditioner = num::ac2,
+     .probes = 80,
+     .lanczos_steps = 32,
+     .tolerance = 1e-8});
 ```
-
-A C++20 compiler is required. Pass
-`-DSUBSWEEP_NUMERICS_DIR=/path/to/numerics` to use another `numerics` checkout and
-`-DSUBSWEEP_BUILD_PAPER_FIGS=ON` to build the manuscript programs.

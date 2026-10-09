@@ -5,9 +5,9 @@ function(subsweep_example name)
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 endfunction()
 
-subsweep_example(oregonator_ordered)
+subsweep_example(oregonator_walkers)
 subsweep_example(oregonator_trajectory)
-subsweep_example(oregonator_unordered)
+subsweep_example(oregonator_population)
 subsweep_example(grid_drift)
 
 # Figure generation keeps experiment settings, ensemble bookkeeping, and

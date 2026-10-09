@@ -1,4 +1,4 @@
-// the settings of both sweeps, and the operations they share
+// Settings and shared operations for repeated subnetwork sweeps.
 #pragma once
 
 #include "linear/factorization/factor.hpp"
@@ -17,7 +17,7 @@ namespace subsweep {
 enum class regime {
     // block when the chain has levels, sparse otherwise
     automatic,
-    // no-pivot LU, corrected by Woodbury when few slots change
+    // no-pivot LU, corrected by Woodbury when few rows change
     dense,
     // block LU in the chain's levels, refactored from the first changed level
     block,
@@ -38,34 +38,22 @@ struct sweep_settings {
     subsweep::regime regime = subsweep::regime::automatic;
     unsigned seed = 42;
 
-    // ordered: the most sweeps of one walker
+    // The most sweeps of one walker.
     idx sweep_limit = std::numeric_limits<idx>::max();
-    // ordered: keep each sweep's R, i and j for `reconstruct_density`
+    // Keep each sweep's R, entrance index, and last interior index for reconstruction.
     bool keep_subnetworks = false;
 
-    // unordered: draws per boundary distribution, or the capacity when zero
-    idx samples = 0;
-    // unordered: the entrance mass below which the sweeps stop
+    // Walkers used for a population boundary-law sample, or the capacity when zero.
+    idx walkers = 0;
+    // Stop a population calculation below this entrance mass.
     real negligible_mass = 0.0;
 
-    [[nodiscard]] idx sample_count() const { return samples == 0 ? capacity : samples; }
+    [[nodiscard]] idx walker_count() const { return walkers == 0 ? capacity : walkers; }
 };
-
-namespace detail {
 
 // the representation of Z = R^{-1} that `compute_Z` returns
 template <typename ComputeZ, typename State>
 using factor_of = std::invoke_result_t<ComputeZ &, const subnetwork<State> &, std::nullptr_t>;
-
-// the states of the next D, from the last D and u, or null before the first sweep
-template <typename State, typename ChooseD>
-[[nodiscard]] array<State> choose_subnetwork(ChooseD &choose_D, const subnetwork<State> &D,
-                                             const array<std::pair<State, real>> &entrances,
-                                             const num::vec<real> &u) {
-    const subnetwork<State> *previous_D = D.size() ? &D : nullptr;
-    const num::vec<real> *previous_u = u.size() ? &u : nullptr;
-    return choose_D(entrances, previous_D, previous_u);
-}
 
 template <typename Factor, typename State, typename ComputeZ>
 void update_factor(std::optional<Factor> &Z, const subnetwork<State> &D, ComputeZ &compute_Z) {
@@ -97,7 +85,5 @@ decltype(auto) with_regime(regime chosen, Run &&run) {
             [](const subnetwork<State> &D, auto) { return num::lu(D.matrix(), num::sparse); });
     }
 }
-
-} // namespace detail
 
 } // namespace subsweep

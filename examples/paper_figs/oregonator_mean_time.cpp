@@ -1,5 +1,3 @@
-// ordered subsweep versus SSA on the Oregonator: ensemble means of the
-// three species through the final time, with 95% bands
 #include "paper_figs/common/models.hpp"
 #include "paper_figs/common/ssa.hpp"
 #include "paper_figs/common/summary.hpp"
@@ -11,17 +9,10 @@ using namespace subsweep::examples;
 
 namespace {
 
-// the block regime, from the levels the Oregonator network carries
-array<trajectory<state>> simulate_ordered(const reaction_network<level_function> &rates,
-                                          idx walkers, real final_time,
-                                          const sweep_settings &settings) {
-    return ordered_subsweep(rates, oregonator_initial, walkers, final_time, settings)
-        .trajectories;
-}
-
-array<trajectory<state>> simulate_ssa_ensemble(const reaction_network<level_function> &rates,
-                                               idx walkers, real final_time, idx event_limit) {
-    array<trajectory<state>> trajectories(walkers);
+array<trajectory<state<3>>>
+simulate_ssa_ensemble(const reaction_network<3, level_function<3>> &rates, idx walkers,
+                      real final_time, idx event_limit) {
+    array<trajectory<state<3>>> trajectories(walkers);
 #pragma omp parallel for schedule(dynamic)
     for (int walker = 0; walker < static_cast<int>(walkers); ++walker) {
         trajectories[walker] =
@@ -30,8 +21,7 @@ array<trajectory<state>> simulate_ssa_ensemble(const reaction_network<level_func
     return trajectories;
 }
 
-// the exits of subsweep trajectories, or the reaction events of SSA ones
-idx count_transitions(const array<trajectory<state>> &trajectories) {
+idx count_transitions(const array<trajectory<state<3>>> &trajectories) {
     idx total = 0;
     for (const auto &trajectory : trajectories) {
         total += trajectory.sweeps();
@@ -39,8 +29,8 @@ idx count_transitions(const array<trajectory<state>> &trajectories) {
     return total;
 }
 
-void plot_species_means(const array<trajectory<state>> &sweep_trajectories,
-                        const array<trajectory<state>> &ssa_trajectories, real final_time,
+void plot_species_means(const array<trajectory<state<3>>> &sweep_trajectories,
+                        const array<trajectory<state<3>>> &ssa_trajectories, real final_time,
                         idx samples) {
     array<real> times(samples);
     for (idx k = 0; k < samples; ++k) {
@@ -51,6 +41,7 @@ void plot_species_means(const array<trajectory<state>> &sweep_trajectories,
     std::ofstream accuracy("oregonator_accuracy.csv");
     accuracy << "species,subsweep_vs_ssa_relative_rmse,ssa_split_relative_rmse,standardized_rms\n";
     num::plt::subplot(1, 3);
+    num::plt::figure(1440, 480, 18);
     for (idx component = 0; component < 3; ++component) {
         trajectory_summary sweep = summarize(sweep_trajectories, times, component);
         trajectory_summary reference = summarize(ssa_trajectories, times, component);
@@ -63,18 +54,17 @@ void plot_species_means(const array<trajectory<state>> &sweep_trajectories,
 
         plot_confidence_band(times, sweep, "#1f77b4");
         plot_confidence_band(times, reference, "#ff7f0e");
-        num::plt::plot(times, sweep.mean, "Ordered subsweep mean", "lines lw 2 lc rgb '#1f77b4'");
-        num::plt::plot(times, reference.mean, "SSA mean", "lines lw 2 lc rgb '#ff7f0e'");
-        num::plt::title(labels[component]);
-        num::plt::xlabel("physical time");
-        num::plt::ylabel("molecule count");
+        num::plt::plot(times, sweep.mean, "", "lines lw 3 lc rgb '#1f77b4'");
+        num::plt::plot(times, reference.mean, "", "lines lw 3 lc rgb '#ff7f0e'");
+        num::plt::panel_label(labels[component]);
+        num::plt::xlabel("Time");
+        num::plt::ylabel("Molecule count");
         num::plt::xlim(0.0, final_time);
-        num::plt::legend();
         if (component + 1 < 3) {
             num::plt::next();
         }
     }
-    num::plt::savefig("oregonator_mean_time.png");
+    num::plt::savefig("oregonator_ensemble_validation_clean.png");
 }
 
 } // namespace
@@ -82,13 +72,18 @@ void plot_species_means(const array<trajectory<state>> &sweep_trajectories,
 int main() {
     constexpr idx walkers = 100, ssa_walkers = 200, samples = 601;
     constexpr real final_time = 1.5;
-    auto rates = oregonator();
-    sweep_settings settings{
-        .capacity = 120, .depth = 1, .negligible_rate = 1e-6, .sweep_limit = 600000};
+    auto rate_oracle = oregonator();
+    sweep_settings settings{.capacity = 120,
+                            .depth = 1,
+                            .negligible_rate = 1e-6,
+                            .regime = regime::block,
+                            .sweep_limit = 600000};
 
-    auto sweep_trajectories = simulate_ordered(rates, walkers, final_time, settings);
+    auto sweep_trajectories =
+        subsweep_walkers(rate_oracle, oregonator_initial, walkers, final_time, settings)
+            .trajectories;
     auto ssa_trajectories =
-        simulate_ssa_ensemble(rates, ssa_walkers, final_time, settings.sweep_limit);
+        simulate_ssa_ensemble(rate_oracle, ssa_walkers, final_time, settings.sweep_limit);
 
     idx ssa_event_count = count_transitions(ssa_trajectories);
     idx sweep_exits = count_transitions(sweep_trajectories);

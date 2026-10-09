@@ -10,12 +10,12 @@
 #include <algorithm>
 #include <utility>
 
-namespace subsweep::detail {
+namespace subsweep {
 
 // rho on D from the weighted entrances, normalized
 template <typename State>
 [[nodiscard]] num::vec<real> entrance_measure(const subnetwork<State> &D,
-                                        const array<std::pair<State, real>> &entrances) {
+                                              const array<std::pair<State, real>> &entrances) {
     real total = 0.0;
     for (const auto &[x, weight] : entrances) {
         total += weight;
@@ -44,7 +44,7 @@ bool grow(const Rates &rates, array<State> &states, const array<std::pair<State,
         array<State> next;
         for (const State &x : layer) {
             for (const auto &[y, rate] : rates.transitions(x)) {
-                if (included.insert(y).second && rates.total_rate(y) > negligible_rate) {
+                if (included.insert(y).second && detail::total_rate(rates, y) > negligible_rate) {
                     states.push_back(y);
                     next.push_back(y);
                     grown = true;
@@ -82,9 +82,9 @@ void shed(array<State> &states, const num::vec<real> &score,
 }
 
 // expected-visit scores from a fresh factor
-template <typename State, rate_oracle<State> Rates>
+template <typename State, detail::oracle<State> Rates>
 [[nodiscard]] num::vec<real> fresh_visit_scores(const Rates &rates, const array<State> &states,
-                                          const array<std::pair<State, real>> &entrances) {
+                                                const array<std::pair<State, real>> &entrances) {
     subnetwork<State> E = make_subnetwork(rates, states);
     num::vec<real> rho = entrance_measure(E, entrances);
     num::vec<real> u = occupation_times(num::lu(E.matrix(), num::sparse), rho);
@@ -98,11 +98,11 @@ template <typename State, rate_oracle<State> Rates>
 
 // expected-visit scores from the last sweep; a state new to D scores zero
 template <typename State>
-[[nodiscard]] num::vec<real> last_visit_scores(const subnetwork<State> &previous, const num::vec<real> &u,
-                                         const array<std::pair<State, real>> &entrances,
-                                         const array<State> &states) {
+[[nodiscard]] num::vec<real>
+last_visit_scores(const subnetwork<State> &previous, const num::vec<real> &u,
+                  const array<std::pair<State, real>> &entrances, const array<State> &states) {
     num::vec<real> score = expected_visit_scores(total_rates(previous.matrix()), u,
-                                           entrance_measure(previous, entrances));
+                                                 entrance_measure(previous, entrances));
     num::vec<real> result(states.size(), 0.0);
     for (idx i = 0; i < states.size(); ++i) {
         if (const auto j = previous.find(states[i])) {
@@ -114,7 +114,7 @@ template <typename State>
 
 // the paper's selection rule: admit the entrances, grow, shed back to capacity.
 // `keep_last` starts from the last D, so that its factor can be reused
-template <typename State, rate_oracle<State> Rates>
+template <typename State, detail::oracle<State> Rates>
 [[nodiscard]] auto capacity_selection(const Rates &rates, const sweep_settings &settings,
                                       bool keep_last = true) {
     return [&rates, settings, keep_last, last_entrances = array<std::pair<State, real>>{}](
@@ -138,8 +138,8 @@ template <typename State, rate_oracle<State> Rates>
         }
         if (states.size() > settings.capacity) {
             num::vec<real> score = grown || !previous || !keep_last
-                                 ? fresh_visit_scores(rates, states, entrances)
-                                 : last_visit_scores(*previous, *u, last_entrances, states);
+                                       ? fresh_visit_scores(rates, states, entrances)
+                                       : last_visit_scores(*previous, *u, last_entrances, states);
             array<idx> levels;
             if constexpr (leveled_oracle<Rates, State>) {
                 if (settings.shed_by_level) {
@@ -155,4 +155,4 @@ template <typename State, rate_oracle<State> Rates>
     };
 }
 
-} // namespace subsweep::detail
+} // namespace subsweep

@@ -2,23 +2,23 @@
 #pragma once
 
 #include "paper_figs/common/models.hpp"
-#include "subsweep/ordered.hpp"
+#include "subsweep/walkers.hpp"
 #include <limits>
 #include <random>
 
 namespace subsweep::examples {
 
-template <typename Rates>
-[[nodiscard]] trajectory<state> simulate_ssa(const Rates &rates, const state &initial,
-                                             real final_time, unsigned seed,
-                                             idx event_limit = std::numeric_limits<idx>::max()) {
+template <int Species, typename Rates>
+[[nodiscard]] trajectory<state<Species>>
+simulate_ssa(const Rates &rates, const state<Species> &initial, real final_time, unsigned seed,
+             idx event_limit = std::numeric_limits<idx>::max()) {
     num::rng random(seed);
-    trajectory<state> result{{0.0}, {initial}};
-    state current = initial;
+    trajectory<state<Species>> result{{0.0}, {initial}};
+    state<Species> current = initial;
     real time = 0.0;
 
     while (time < final_time && result.sweeps() < event_limit) {
-        array<state> destinations;
+        array<state<Species>> destinations;
         array<real> jump_rates;
         real total_rate = 0.0;
         for (auto &[destination, rate] : rates.transitions(current)) {

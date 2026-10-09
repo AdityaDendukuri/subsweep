@@ -58,20 +58,21 @@ template <typename Factor>
 void compare_samples(const num::spmat &R, const Factor &factor, const char *name) {
     idx n = R.n_rows(), entrance = n / 2, draws = 300000;
     num::vec<real> w = exit_rates(R);
-    two_stage_sampler sampler(factor, w);
+    factor_sampler sampler(factor, w);
 
     num::vec<real> e_i(n, 0.0);
     e_i[entrance] = 1.0;
     num::vec<real> Z_i(n, 0.0);
     num::solve(num::transpose(factor), e_i, Z_i);
-    num::vec<real> expected = pre_exit_law(Z_i, w);
+    num::vec<real> expected = last_interior_law(Z_i, w);
 
     num::rng individual_random(7), aggregate_random(11);
     array<idx> individual_count(n, 0);
     for (idx draw = 0; draw < draws; ++draw) {
-        ++individual_count[sampler.sample(entrance, individual_random)];
+        ++individual_count[sampler.sample_last_interior(entrance, individual_random)];
     }
-    array<idx> aggregate_count = sampler.sample_counts(entrance, draws, aggregate_random);
+    array<idx> aggregate_count =
+        sampler.sample_last_interior_counts(entrance, draws, aggregate_random);
 
     idx aggregate_total = 0;
     for (idx j = 0; j < n; ++j) {
@@ -79,14 +80,14 @@ void compare_samples(const num::spmat &R, const Factor &factor, const char *name
         check::close(static_cast<real>(individual_count[j]) / draws, expected[j],
                      std::string(name) + ": individual frequency", 5e-3);
         check::close(static_cast<real>(aggregate_count[j]) / draws, expected[j],
-                     std::string(name) + ": unordered frequency", 5e-3);
+                     std::string(name) + ": population frequency", 5e-3);
     }
     check::that(aggregate_total == draws, std::string(name) + ": every walker exits");
 
     array<idx> entrance_count(n, 0);
     entrance_count[0] = 37;
     entrance_count[n - 1] = 63;
-    array<idx> mixed_count = sampler.sample_counts(entrance_count, aggregate_random);
+    array<idx> mixed_count = sampler.sample_last_interior_counts(entrance_count, aggregate_random);
     idx mixed_total = 0;
     for (idx count : mixed_count) {
         mixed_total += count;
@@ -107,19 +108,19 @@ void check_exit_times_from_factors(const num::spmat &R, const num::lu_result<rea
         num::vec<real> Z_i = num::solve(num::transpose(LU), e_i);
         num::vec<real> Z2_i = num::solve(num::transpose(LU), Z_i);
         for (idx j = 0; j < n; ++j) {
-            check::close(conditional_expected_exit_time(LU, i, j),
-                         conditional_expected_exit_time(Z_i, Z2_i, j),
-                         "first moments: the factors give E[tau | i, j]", 1e-10);
+            check::close(conditional_expected_sweep_duration(LU, i, j),
+                         conditional_expected_sweep_duration(Z_i, Z2_i, j),
+                         "duration contributions: the factors give E[tau | i, j]", 1e-10);
         }
     }
 
     idx entrance = n / 3, draws = 300000;
-    two_stage_sampler sampler(LU, w);
+    factor_sampler sampler(LU, w);
     num::rng random(5);
     num::mat<real> count(n, n, 0.0);
     for (idx draw = 0; draw < draws; ++draw) {
-        idx l = sampler.first_stage(entrance, random);
-        idx j = sampler.second_stage(l, random);
+        idx l = sampler.sample_u_chain_exit(entrance, random);
+        idx j = sampler.sample_l_chain_exit(l, random);
         count(l, j) += 1.0;
     }
     num::vec<real> U_row = detail::upper_solve(F, detail::unit_vector(n, entrance), true);
@@ -129,6 +130,34 @@ void check_exit_times_from_factors(const num::spmat &R, const num::lu_result<rea
             check::close(count(l, j) / draws, U_row[l] * L_column[l] * w[j],
                          "two stages: (l, j) follows (U^{-1})_il (L^{-1})_lj w_j", 5e-3);
         }
+    }
+
+    // The differentiated factors associate a duration contribution with the same draw. Averaging
+    // marks with the same last interior state must recover E[tau | i, j].
+    array<idx> time_count(n, 0);
+    num::vec<real> time_sum(n, 0.0), time_square_sum(n, 0.0);
+    num::rng time_random(17);
+    factor_sampler time_sampler = factor_sampler::with_duration_contributions(LU, w);
+    for (idx draw = 0; draw < draws; ++draw) {
+        factor_sweep_sample result = time_sampler.sample_with_duration(entrance, time_random);
+        ++time_count[result.last_interior];
+        time_sum[result.last_interior] += result.duration_contribution;
+        time_square_sum[result.last_interior] +=
+            result.duration_contribution * result.duration_contribution;
+    }
+
+    num::vec<real> e_i(n, 0.0);
+    e_i[entrance] = 1.0;
+    num::vec<real> Z_i = num::solve(num::transpose(LU), e_i);
+    num::vec<real> Z2_i = num::solve(num::transpose(LU), Z_i);
+    for (idx j = 0; j < n; ++j) {
+        check::that(time_count[j] > 0, "duration-contribution sampling: every exit is observed");
+        real samples = static_cast<real>(time_count[j]);
+        real mean = time_sum[j] / samples;
+        real variance = std::max(real{0.0}, time_square_sum[j] / samples - mean * mean);
+        real tolerance = 7.0 * std::sqrt(variance / samples) + 2e-3;
+        check::close(mean, conditional_expected_sweep_duration(Z_i, Z2_i, j),
+                     "duration-contribution sampling: conditional averages are exact", tolerance);
     }
     check::done("exit times from factors");
 }
