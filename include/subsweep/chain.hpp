@@ -94,11 +94,11 @@ concept leveled_oracle =
     {rates.level(x)}->std::convertible_to<idx>;
 };
 
-// a leveled reversible chain with h(x) such that H R H^-1 is symmetric
+// a leveled reversible chain with a positive stationary weight
 template <typename Rates, typename State>
 concept reversible_oracle =
     leveled_oracle<Rates, State> && requires(const Rates &rates, const State &x) {
-    {rates.symmetrizer(x)}->std::convertible_to<real>;
+    {rates.stationary_weight(x)}->std::convertible_to<real>;
 };
 
 // a rate oracle that lists every transition out of x, as (y, rate)

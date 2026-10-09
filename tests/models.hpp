@@ -94,8 +94,8 @@ struct random_walk {
 
 struct reversible_leveled_walk : random_walk {
     [[nodiscard]] idx level(const state<1> &x) const { return static_cast<idx>(x[0] + 1000); }
-    [[nodiscard]] real symmetrizer(const state<1> &x) const {
-        return std::pow(std::sqrt(1.0 + drift), static_cast<real>(x[0]));
+    [[nodiscard]] real stationary_weight(const state<1> &x) const {
+        return std::pow(1.0 + drift, static_cast<real>(x[0]));
     }
 };
 

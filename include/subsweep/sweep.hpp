@@ -4,6 +4,7 @@
 #include "linear/factorization/factor.hpp"
 #include "linear/factorization/reuse.hpp"
 #include "subsweep/subnetwork.hpp"
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <optional>
@@ -87,13 +88,13 @@ decltype(auto) with_regime(regime chosen, const Rates &rates, Run &&run) {
             return run([&rates](const subnetwork<State> &D, auto previous) {
                 num::vec<real> h(D.size());
                 for (idx i = 0; i < D.size(); ++i) {
-                    h[i] = rates.symmetrizer(D.state(i));
+                    h[i] = std::sqrt(rates.stationary_weight(D.state(i)));
                 }
                 return num::cholesky(D.matrix(), num::blocks(D.levels()), h, previous, D.changed());
             });
         } else {
             throw std::invalid_argument(
-                "the block-Cholesky regime needs level(x) and symmetrizer(x)");
+                "the block-Cholesky regime needs level(x) and stationary_weight(x)");
         }
     default:
         return run(

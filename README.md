@@ -84,7 +84,7 @@ settings.regime = regime::automatic;
 - `dense` uses unpivoted dense LU and Woodbury reuse.
 - `block` uses block-tridiagonal LU and prefix reuse. The oracle must supply `level(x)`.
 - `block_cholesky` uses block Cholesky and prefix reuse. The oracle must also supply a positive
-  `symmetrizer(x)` for which `H R H^-1` is symmetric.
+  `stationary_weight(x)`. Its normalization does not matter.
 - `sparse` uses sparse LU and refactorizes each subnetwork.
 
 `automatic` selects `block` when `level(x)` is available and `sparse` otherwise.
