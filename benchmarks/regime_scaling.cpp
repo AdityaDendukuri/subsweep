@@ -45,7 +45,7 @@ std::pair<double, idx> run(const reaction_network<3, level_function<3>> &rates, 
     auto trajectories =
         sweep_walkers(rates, oregonator_initial, 1, std::numeric_limits<real>::infinity(),
                       capacity_selection<state<3>>(rates, settings), counted, settings.sweep_limit,
-                      settings.negligible_rate, settings.seed)
+                      settings.seed)
             .trajectories;
     double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     if (trajectories.front().states.size() < sweeps + 1) {

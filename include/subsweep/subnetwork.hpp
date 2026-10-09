@@ -55,9 +55,11 @@ class subnetwork {
     template <typename S, detail::oracle<S> Rates>
     friend void update_subnetwork(subnetwork<S> &D, array<S> next, const Rates &rates);
 
-    // The steps of an update: empty a row, fill the lowest empty row, and compact.
+    // The steps of an update: empty rows, assign the new states, compact, and fill their rates.
     template <detail::oracle<State> Rates>
-    void add(State x, const Rates &rates);
+    void insert(State x, const Rates &rates);
+    template <detail::oracle<State> Rates>
+    void populate(idx i, const Rates &rates);
     void remove(const State &x);
     void compact_rows();
     // remember the current states, for `changed` and `entered`
@@ -92,7 +94,7 @@ class subnetwork {
 
 template <typename State>
 template <detail::oracle<State> Rates>
-void subnetwork<State>::add(State x, const Rates &rates) {
+void subnetwork<State>::insert(State x, const Rates &rates) {
     if (find(x)) {
         throw std::invalid_argument("the state is already in the subnetwork");
     }
@@ -112,8 +114,15 @@ void subnetwork<State>::add(State x, const Rates &rates) {
     }
     row_of_[x] = i;
     states_[i] = std::move(x);
+    if constexpr (leveled_oracle<Rates, State>) {
+        level_[i] = static_cast<idx>(rates.level(states_[i]));
+    }
     R_.reset();
+}
 
+template <typename State>
+template <detail::oracle<State> Rates>
+void subnetwork<State>::populate(idx i, const Rates &rates) {
     auto entries = [&] {
         if constexpr (rate_oracle<Rates, State>) {
             return rates.add_to_subnetwork(states_[i], *this);
@@ -127,9 +136,6 @@ void subnetwork<State>::add(State x, const Rates &rates) {
         throw std::invalid_argument("total rates must be nonnegative");
     }
     diagonal_[i] = total;
-    if constexpr (leveled_oracle<Rates, State>) {
-        level_[i] = static_cast<idx>(rates.level(states_[i]));
-    }
 
     // a transition between x and D[j] must change the level by at most one
     auto check_level = [&](idx j) {
@@ -157,9 +163,11 @@ void subnetwork<State>::add(State x, const Rates &rates) {
     real inside = 0.0;
     for (auto [j, rate] : outgoing) {
         check_rate(j, rate);
-        if (rate > 0.0) {
+        inside += rate;
+        // For two entering states, the lower row supplies both directions once.
+        bool add = !entered(j) || i < j;
+        if (rate > 0.0 && add) {
             accumulate(i, j, -rate);
-            inside += rate;
         }
     }
     if (inside > total + 1e-12 * std::max(real{1.0}, total)) {
@@ -168,7 +176,8 @@ void subnetwork<State>::add(State x, const Rates &rates) {
     // column i: the transitions D[j] -> x
     for (auto [j, rate] : incoming) {
         check_rate(j, rate);
-        if (rate > 0.0) {
+        bool add = !entered(j) || i < j;
+        if (rate > 0.0 && add) {
             accumulate(j, i, -rate);
         }
     }
@@ -286,12 +295,18 @@ void update_subnetwork(subnetwork<State> &D, array<State> next, const Rates &rat
     }
     for (State &x : next) {
         if (!D.find(x)) {
-            D.add(std::move(x), rates);
+            D.insert(std::move(x), rates);
         }
     }
     D.compact_rows();
     if (D.size() == 0) {
         throw std::invalid_argument("a subnetwork must contain at least one state");
+    }
+    // The oracle sees the complete, compact D while filling each entering row.
+    for (idx i = 0; i < D.size(); ++i) {
+        if (D.entered(i)) {
+            D.populate(i, rates);
+        }
     }
 }
 

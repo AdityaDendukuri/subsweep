@@ -86,7 +86,7 @@ int main() {
         return Z;
     };
     (void)sweep_walkers(walk, state<1>{0}, 1, 5.0, capacity_selection<state<1>>(walk, window),
-                        counted_Z, window.sweep_limit, window.negligible_rate, window.seed);
+                        counted_Z, window.sweep_limit, window.seed);
     check::that(reuses > 0, "walker: aligned walk subnetworks reuse the factor");
 
     constexpr real time = 0.7;

@@ -45,8 +45,8 @@ struct walker_sweep_result {
 template <typename State, detail::oracle<State> Rates, typename SelectD, typename ComputeZ>
 [[nodiscard]] walker_sweep_result<State>
 sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_time,
-              SelectD select_D, ComputeZ compute_Z, idx sweep_limit, real negligible_rate,
-              unsigned seed, bool keep_subnetworks = false) {
+              SelectD select_D, ComputeZ compute_Z, idx sweep_limit, unsigned seed,
+              bool keep_subnetworks = false) {
     if (walkers == 0 || !(final_time > 0.0)) {
         throw std::invalid_argument("walker subsweep needs walkers and a positive final time");
     }
@@ -75,8 +75,7 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
         array<idx> active = num::filter(walkers, [&](idx walker) {
             bool before_final_time = time[walker] < final_time;
             bool below_sweep_limit = sweep_count[walker] < sweep_limit;
-            bool can_leave = detail::total_rate(rates, current[walker]) > negligible_rate;
-            return before_final_time && below_sweep_limit && can_leave;
+            return before_final_time && below_sweep_limit;
         });
         if (active.empty()) {
             break;
@@ -180,8 +179,7 @@ template <typename State, detail::oracle<State> Rates>
     return with_regime<State, Rates>(settings.regime, [&](auto compute_Z) {
         return sweep_walkers(rates, initial, walkers, final_time,
                              capacity_selection<State>(rates, settings), compute_Z,
-                             settings.sweep_limit, settings.negligible_rate, settings.seed,
-                             settings.keep_subnetworks);
+                             settings.sweep_limit, settings.seed, settings.keep_subnetworks);
     });
 }
 
