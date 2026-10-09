@@ -176,7 +176,7 @@ template <typename State, detail::oracle<State> Rates>
 [[nodiscard]] walker_sweep_result<State> subsweep_walkers(const Rates &rates, const State &initial,
                                                           idx walkers, real final_time,
                                                           const sweep_settings &settings = {}) {
-    return with_regime<State, Rates>(settings.regime, [&](auto compute_Z) {
+    return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
         return sweep_walkers(rates, initial, walkers, final_time,
                              capacity_selection<State>(rates, settings), compute_Z,
                              settings.sweep_limit, settings.seed, settings.keep_subnetworks);

@@ -79,6 +79,22 @@ int main() {
         worst = std::max(worst, std::abs(fresh[0].times[k] - reused[0].times[k]));
     }
     check::close(worst, 0.0, "walker: reuse keeps the exit times", 1e-10);
+
+    reversible_leveled_walk reversible{{0.3}};
+    sweep_settings block_lu = window;
+    block_lu.regime = regime::block;
+    sweep_settings block_cholesky = window;
+    block_cholesky.regime = regime::block_cholesky;
+    auto by_lu = subsweep_walkers(reversible, state<1>{0}, 1, 5.0, block_lu).trajectories;
+    auto by_cholesky =
+        subsweep_walkers(reversible, state<1>{0}, 1, 5.0, block_cholesky).trajectories;
+    check::that(by_cholesky[0].states == by_lu[0].states,
+                "walker: block Cholesky and block LU sample the same path");
+    for (idx k = 0; k < by_lu[0].times.size(); ++k) {
+        check::close(by_cholesky[0].times[k], by_lu[0].times[k],
+                     "walker: block Cholesky and block LU give the same times", 1e-10);
+    }
+
     idx reuses = 0;
     auto counted_Z = [&](const subnetwork<state<1>> &D, auto previous) {
         auto Z = num::lu(D.matrix(), num::no_pivot, previous, D.changed());

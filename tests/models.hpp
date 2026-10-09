@@ -92,6 +92,15 @@ struct random_walk {
     }
 };
 
+struct reversible_leveled_walk : random_walk {
+    [[nodiscard]] idx level(const state<1> &x) const { return static_cast<idx>(x[0] + 1000); }
+    [[nodiscard]] real symmetrizer(const state<1> &x) const {
+        return std::pow(std::sqrt(1.0 + drift), static_cast<real>(x[0]));
+    }
+};
+
+static_assert(reversible_oracle<reversible_leveled_walk, state<1>>);
+
 // the same chain without transitions(x), for interfaces that can only assemble
 // rates on a supplied subnetwork and sample one exterior state
 struct sampled_random_walk {

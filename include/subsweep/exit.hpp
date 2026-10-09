@@ -247,7 +247,7 @@ sample_boundary_counts(const Rates &rates, const subnetwork<State> &D, const num
     if (rho.size() != D.size()) {
         throw std::invalid_argument("rho must have one entry per subnetwork state");
     }
-    return with_regime<State, Rates>(solver, [&](auto factorize) {
+    return with_regime<State, Rates>(solver, rates, [&](auto factorize) {
         auto Z = factorize(D, nullptr);
         auto u = occupation_times(Z, rho);
         auto last_interior_probability = last_interior_law(u, exit_rates(D));

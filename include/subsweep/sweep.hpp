@@ -21,6 +21,8 @@ enum class regime {
     dense,
     // block LU in the chain's levels, refactored from the first changed level
     block,
+    // block Cholesky after the oracle's diagonal similarity, with the same suffix update
+    block_cholesky,
     // sparse LU, refactored every sweep
     sparse,
 };
@@ -63,7 +65,7 @@ void update_factor(std::optional<Factor> &Z, const subnetwork<State> &D, Compute
 
 // run(compute_Z) in the chosen regime
 template <typename State, typename Rates, typename Run>
-decltype(auto) with_regime(regime chosen, Run &&run) {
+decltype(auto) with_regime(regime chosen, const Rates &rates, Run &&run) {
     if (chosen == regime::automatic) {
         chosen = leveled_oracle<Rates, State> ? regime::block : regime::sparse;
     }
@@ -79,6 +81,19 @@ decltype(auto) with_regime(regime chosen, Run &&run) {
             });
         } else {
             throw std::invalid_argument("the block regime needs a chain with levels");
+        }
+    case regime::block_cholesky:
+        if constexpr (reversible_oracle<Rates, State>) {
+            return run([&rates](const subnetwork<State> &D, auto previous) {
+                num::vec<real> h(D.size());
+                for (idx i = 0; i < D.size(); ++i) {
+                    h[i] = rates.symmetrizer(D.state(i));
+                }
+                return num::cholesky(D.matrix(), num::blocks(D.levels()), h, previous, D.changed());
+            });
+        } else {
+            throw std::invalid_argument(
+                "the block-Cholesky regime needs level(x) and symmetrizer(x)");
         }
     default:
         return run(

@@ -76,12 +76,15 @@ Select the linear algebra through `sweep_settings::regime`:
 ```cpp
 settings.regime = regime::dense;
 settings.regime = regime::block;
+settings.regime = regime::block_cholesky;
 settings.regime = regime::sparse;
 settings.regime = regime::automatic;
 ```
 
 - `dense` uses unpivoted dense LU and Woodbury reuse.
 - `block` uses block-tridiagonal LU and prefix reuse. The oracle must supply `level(x)`.
+- `block_cholesky` uses block Cholesky and prefix reuse. The oracle must also supply a positive
+  `symmetrizer(x)` for which `H R H^-1` is symmetric.
 - `sparse` uses sparse LU and refactorizes each subnetwork.
 
 `automatic` selects `block` when `level(x)` is available and `sparse` otherwise.

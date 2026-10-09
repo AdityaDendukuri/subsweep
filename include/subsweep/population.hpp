@@ -142,7 +142,7 @@ template <typename State, detail::oracle<State> Rates>
 [[nodiscard]] population_sweep_result<State>
 subsweep_population(const Rates &rates, const State &initial, idx sweeps,
                     const sweep_settings &settings = {}) {
-    return with_regime<State, Rates>(settings.regime, [&](auto compute_Z) {
+    return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
         return sweep_population(rates, initial, sweeps,
                                 capacity_selection<State>(rates, settings, false), compute_Z,
                                 settings.walker_count(), settings.negligible_mass, settings.seed);
@@ -165,7 +165,7 @@ subsweep_population(const Rates &rates, const State &initial, idx sweeps,
         }
         return select(entrances, previous, u);
     };
-    return with_regime<State, Rates>(settings.regime, [&](auto compute_Z) {
+    return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
         return sweep_population(rates, initial, sweeps, select_D, compute_Z,
                                 settings.walker_count(), settings.negligible_mass, settings.seed);
     });
