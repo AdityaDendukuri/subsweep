@@ -13,9 +13,9 @@ The rate oracle adds one state to a subnetwork and samples its first exterior st
 
 ```cpp
 std::tuple<
-    num::real,
-    num::array<std::pair<num::idx, num::real>>,
-    num::array<std::pair<num::idx, num::real>>>
+    num::real, \\ total rate
+    num::array<std::pair<num::idx, num::real>>, \\ outgoing rates
+    num::array<std::pair<num::idx, num::real>>> \\ incoming rates
 add_to_subnetwork(State x, const subnetwork<State>& D) const;
 
 State sample_exterior(State x, num::idx i,
