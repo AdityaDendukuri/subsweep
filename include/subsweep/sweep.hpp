@@ -18,7 +18,7 @@ namespace subsweep {
 enum class regime {
     // block when the chain has levels, sparse otherwise
     automatic,
-    // no-pivot LU, corrected by Woodbury when few rows change
+    // dense Cholesky for reversible chains, no-pivot LU otherwise; both reuse Woodbury
     dense,
     // block LU in the chain's levels, refactored from the first changed level
     block,
@@ -72,9 +72,21 @@ decltype(auto) with_regime(regime chosen, const Rates &rates, Run &&run) {
     }
     switch (chosen) {
     case regime::dense:
-        return run([](const subnetwork<State> &D, auto previous) {
-            return num::lu(D.matrix(), num::no_pivot, previous, D.changed());
-        });
+        if constexpr (requires(const Rates &r, const State &x) {
+                          { r.stationary_weight(x) } -> std::convertible_to<real>;
+                      }) {
+            return run([&rates](const subnetwork<State> &D, auto previous) {
+                num::vec<real> h(D.size());
+                for (idx i = 0; i < D.size(); ++i) {
+                    h[i] = std::sqrt(rates.stationary_weight(D.state(i)));
+                }
+                return num::cholesky(D.matrix(), h, previous, D.changed());
+            });
+        } else {
+            return run([](const subnetwork<State> &D, auto previous) {
+                return num::lu(D.matrix(), num::no_pivot, previous, D.changed());
+            });
+        }
     case regime::block:
         if constexpr (leveled_oracle<Rates, State>) {
             return run([](const subnetwork<State> &D, auto previous) {

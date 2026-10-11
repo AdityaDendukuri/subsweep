@@ -11,6 +11,8 @@
 
 namespace subsweep {
 
+using num::real;
+
 // a probability on the listed states
 template <typename State>
 struct distribution {

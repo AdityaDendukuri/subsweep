@@ -85,14 +85,20 @@ int main() {
     block_lu.regime = regime::block;
     sweep_settings block_cholesky = window;
     block_cholesky.regime = regime::block_cholesky;
+    sweep_settings dense = window;
     auto by_lu = subsweep_walkers(reversible, state<1>{0}, 1, 5.0, block_lu).trajectories;
     auto by_cholesky =
         subsweep_walkers(reversible, state<1>{0}, 1, 5.0, block_cholesky).trajectories;
+    auto by_dense = subsweep_walkers(reversible, state<1>{0}, 1, 5.0, dense).trajectories;
     check::that(by_cholesky[0].states == by_lu[0].states,
                 "walker: block Cholesky and block LU sample the same path");
+    check::that(by_dense[0].states == by_lu[0].states,
+                "walker: dense Cholesky and block LU sample the same path");
     for (idx k = 0; k < by_lu[0].times.size(); ++k) {
         check::close(by_cholesky[0].times[k], by_lu[0].times[k],
                      "walker: block Cholesky and block LU give the same times", 1e-10);
+        check::close(by_dense[0].times[k], by_lu[0].times[k],
+                     "walker: dense Cholesky and block LU give the same times", 1e-10);
     }
 
     idx reuses = 0;
