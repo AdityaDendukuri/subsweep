@@ -39,6 +39,9 @@ class subnetwork {
     // R, with R_ij = -rate(i -> j) off the diagonal and R_ii the total rate out of i
     [[nodiscard]] const num::spmat &matrix() const;
 
+    // The same R written directly into dense storage.
+    [[nodiscard]] num::mat<real> dense_matrix() const;
+
     // the level of each row, when the rate oracle has levels
     [[nodiscard]] view<const idx> levels() const { return level_; }
 
@@ -252,6 +255,19 @@ const num::spmat &subnetwork<State>::matrix() const {
         R_ = num::spmat::from_triplets(states_.size(), states_.size(), rows, columns, values);
     }
     return *R_;
+}
+
+template <typename State>
+num::mat<real> subnetwork<State>::dense_matrix() const {
+    require_compact_rows();
+    num::mat<real> R(states_.size(), states_.size(), 0.0);
+    for (idx i = 0; i < states_.size(); ++i) {
+        R(i, i) = diagonal_[i];
+        for (auto [j, value] : row_[i]) {
+            R(i, j) = value;
+        }
+    }
+    return R;
 }
 
 template <typename State>

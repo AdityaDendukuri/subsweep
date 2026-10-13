@@ -81,7 +81,7 @@ settings.regime = regime::sparse;
 settings.regime = regime::automatic;
 ```
 
-- `dense` uses unpivoted dense LU and Woodbury reuse.
+- `dense` retains the inverse, initialized by Cholesky for reversible chains and LU otherwise.
 - `block` uses block-tridiagonal LU and prefix reuse. The oracle must supply `level(x)`.
 - `block_cholesky` uses block Cholesky and prefix reuse. The oracle must also supply a positive
   `stationary_weight(x)`. Its normalization does not matter.
