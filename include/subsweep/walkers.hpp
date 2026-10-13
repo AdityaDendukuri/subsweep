@@ -127,7 +127,7 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
         }
 
         // Pr(X_{tau-} = j | X_0 = i_k) = Z_{i_k j} w_j, with w = R 1
-        num::vec<real> w = exit_rates(D.matrix());
+        num::vec<real> w = D.exit_rates();
         array<num::vec<real>> last_interior_probabilities;
         for (idx k = 0; k < entrance.size(); ++k) {
             num::vec<real> Z_row(D.size(), 0.0);

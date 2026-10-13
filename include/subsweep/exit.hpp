@@ -42,12 +42,13 @@ namespace subsweep {
 
 template <typename State>
 [[nodiscard]] num::vec<real> total_rates(const subnetwork<State> &D) {
-    return total_rates(D.matrix());
+    auto rates = D.total_rates();
+    return num::vec<real>(rates.begin(), rates.end());
 }
 
 template <typename State>
 [[nodiscard]] num::vec<real> exit_rates(const subnetwork<State> &D) {
-    return exit_rates(D.matrix());
+    return D.exit_rates();
 }
 
 // Pr(X_{tau-}=j | X_0=i) = Z_ij (R 1)_j
@@ -175,7 +176,7 @@ sample_reversible_sweep(const Rates &rates, array<State> states, const State &en
     e_i[*entrance_row] = 1.0;
     num::vec<real> Z_i = num::solve(num::transpose(Z), e_i);
     idx last_interior =
-        sample_last_interior_state(last_interior_law(Z_i, exit_rates(D.matrix())), random);
+        sample_last_interior_state(last_interior_law(Z_i, D.exit_rates()), random);
 
     num::mat<real> symmetric = num::dense(D.matrix());
     for (idx i = 0; i < D.size(); ++i) {

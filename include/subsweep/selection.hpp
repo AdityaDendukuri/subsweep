@@ -88,7 +88,7 @@ template <typename State, detail::oracle<State> Rates>
     subnetwork<State> E = make_subnetwork(rates, states);
     num::vec<real> rho = entrance_measure(E, entrances);
     num::vec<real> u = occupation_times(num::lu(E.matrix(), num::sparse), rho);
-    num::vec<real> score = expected_visit_scores(total_rates(E.matrix()), u, rho);
+    num::vec<real> score = expected_visit_scores(E.total_rates(), u, rho);
     num::vec<real> result(states.size(), 0.0);
     for (idx i = 0; i < states.size(); ++i) {
         result[i] = score[*E.find(states[i])];
@@ -101,7 +101,7 @@ template <typename State>
 [[nodiscard]] num::vec<real>
 last_visit_scores(const subnetwork<State> &previous, const num::vec<real> &u,
                   const array<std::pair<State, real>> &entrances, const array<State> &states) {
-    num::vec<real> score = expected_visit_scores(total_rates(previous.matrix()), u,
+    num::vec<real> score = expected_visit_scores(previous.total_rates(), u,
                                                  entrance_measure(previous, entrances));
     num::vec<real> result(states.size(), 0.0);
     for (idx i = 0; i < states.size(); ++i) {

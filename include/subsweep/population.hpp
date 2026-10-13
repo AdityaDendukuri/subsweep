@@ -107,7 +107,7 @@ sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD s
 
         update_factor(Z, D, compute_Z);
         u = occupation_times(*Z, rho_D);
-        num::vec<real> w = exit_rates(D.matrix());
+        num::vec<real> w = D.exit_rates();
         num::vec<real> last_interior_probability = last_interior_law(u, w);
         array<idx> last_interior =
             sample_last_interior_counts(last_interior_probability, walkers, random);

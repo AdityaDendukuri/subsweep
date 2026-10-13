@@ -42,6 +42,24 @@ class subnetwork {
     // The same R written directly into dense storage.
     [[nodiscard]] num::mat<real> dense_matrix() const;
 
+    // R_ii and (R 1)_i, read directly from the retained rows.
+    [[nodiscard]] view<const real> total_rates() const {
+        require_compact_rows();
+        return diagonal_;
+    }
+    [[nodiscard]] num::vec<real> exit_rates() const {
+        require_compact_rows();
+        num::vec<real> result(size(), 0.0);
+        for (idx i = 0; i < size(); ++i) {
+            result[i] = diagonal_[i];
+            for (auto [j, value] : row_[i]) {
+                result[i] += value;
+            }
+            result[i] = std::max(real{0.0}, result[i]);
+        }
+        return result;
+    }
+
     // the level of each row, when the rate oracle has levels
     [[nodiscard]] view<const idx> levels() const { return level_; }
 
