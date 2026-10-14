@@ -132,37 +132,42 @@ class dense_inverse {
     }
 
     bool update(const dense_inverse &previous, view<const idx> changed) {
-        using namespace num::ops;
         const idx rank = 2 * changed.size();
         num::mat<real> P(size(), rank, 0.0);
         num::mat<real> Q(size(), rank, 0.0);
-        array<idx> changed_column(size(), size());
         for (idx k = 0; k < changed.size(); ++k) {
             if (changed[k] >= size()) {
                 throw std::out_of_range("dense inverse: changed row is outside the matrix");
             }
-            changed_column[changed[k]] = k;
-            P(changed[k], k) = 1.0;
-            Q(changed[k], changed.size() + k) = 1.0;
-        }
-        for (idx i = 0; i < size(); ++i) {
+            const idx row = changed[k];
+            P(row, k) = 1.0;
             for (idx j = 0; j < size(); ++j) {
-                const real difference = R_(i, j) - previous.R_(i, j);
-                if (changed_column[i] != size()) {
-                    Q(j, changed_column[i]) += difference;
-                } else if (changed_column[j] != size()) {
-                    P(i, changed.size() + changed_column[j]) += difference;
+                Q(j, k) = R_(row, j) - previous.R_(row, j);
+            }
+            Q(row, changed.size() + k) = 1.0;
+            for (idx i = 0; i < size(); ++i) {
+                if (std::find(changed.begin(), changed.end(), i) == changed.end()) {
+                    P(i, changed.size() + k) = R_(i, row) - previous.R_(i, row);
                 }
             }
         }
 
-        const num::mat<real> ZP = previous.Z_ * P;
-        const num::mat<real> QtZ = num::transpose(Q) * previous.Z_;
-        auto reduced = num::lu(num::identity(rank) + num::transpose(Q) * ZP);
+        num::mat<real> ZP(size(), rank, 0.0);
+        num::blas::gemm(1.0, previous.Z_, false, P, false, 0.0, ZP);
+        num::mat<real> QtZ(rank, size(), 0.0);
+        num::blas::gemm(1.0, Q, true, previous.Z_, false, 0.0, QtZ);
+        num::mat<real> reduced_matrix(rank, rank, 0.0);
+        num::blas::gemm(1.0, Q, true, ZP, false, 0.0, reduced_matrix);
+        for (idx k = 0; k < rank; ++k) {
+            reduced_matrix(k, k) += 1.0;
+        }
+        auto reduced = num::lu(reduced_matrix);
         if (reduced.singular) {
             return false;
         }
-        Z_ = previous.Z_ - ZP * num::solve(reduced, QtZ);
+        num::mat<real> correction = num::solve(reduced, QtZ);
+        Z_ = previous.Z_;
+        num::blas::gemm(-1.0, ZP, false, correction, false, 1.0, Z_);
         return true;
     }
 
