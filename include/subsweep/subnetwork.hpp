@@ -64,13 +64,12 @@ class subnetwork {
     [[nodiscard]] view<const idx> levels() const { return level_; }
 
     // the rows whose state changed in the last update
-    [[nodiscard]] array<idx> changed() const {
+    [[nodiscard]] const array<idx> &changed() const {
         require_compact_rows();
-        return num::filter(
-            size(), [&](idx i) { return i >= previous_.size() || !(states_[i] == previous_[i]); });
+        return changed_;
     }
     // whether row i holds a state that entered D in the last update
-    [[nodiscard]] bool entered(idx i) const { return !previous_set_.contains(states_[i]); }
+    [[nodiscard]] bool entered(idx i) const { return entered_[i]; }
 
   private:
     template <typename S, detail::oracle<S> Rates>
@@ -81,12 +80,15 @@ class subnetwork {
     void insert(State x, const Rates &rates);
     template <detail::oracle<State> Rates>
     void populate(idx i, const Rates &rates);
-    void remove(const State &x);
+    void remove(idx i);
     void compact_rows();
-    // remember the current states, for `changed` and `entered`
-    void remember_states() {
-        previous_.assign(states_.begin(), states_.end());
-        previous_set_ = unordered_set<State>(states_.begin(), states_.end());
+    void begin_update() {
+        entered_.assign(states_.size(), 0);
+        changed_row_.assign(states_.size(), 0);
+    }
+    void finish_update() {
+        changed_ = num::filter(states_.size(), [&](idx i) { return changed_row_[i]; });
+        changed_row_.clear();
     }
 
     void require_compact_rows() const {
@@ -106,10 +108,11 @@ class subnetwork {
     array<array<idx>> column_;
     array<real> diagonal_;
     array<idx> level_;
+    array<unsigned char> entered_;
+    array<unsigned char> changed_row_;
+    array<idx> changed_;
     // The empty rows, lowest first.
     num::set<idx> empty_rows_;
-    array<State> previous_;
-    unordered_set<State> previous_set_;
     mutable std::optional<num::spmat> R_;
 };
 
@@ -129,12 +132,16 @@ void subnetwork<State>::insert(State x, const Rates &rates) {
         row_.emplace_back();
         column_.emplace_back();
         diagonal_.push_back(0.0);
+        entered_.push_back(0);
+        changed_row_.push_back(0);
         if constexpr (leveled_oracle<Rates, State>) {
             level_.push_back(0);
         }
     }
     row_of_[x] = i;
     states_[i] = std::move(x);
+    entered_[i] = 1;
+    changed_row_[i] = 1;
     if constexpr (leveled_oracle<Rates, State>) {
         level_[i] = static_cast<idx>(rates.level(states_[i]));
     }
@@ -205,12 +212,7 @@ void subnetwork<State>::populate(idx i, const Rates &rates) {
 }
 
 template <typename State>
-void subnetwork<State>::remove(const State &x) {
-    auto found = find(x);
-    if (!found) {
-        throw std::invalid_argument("the state is not in the subnetwork");
-    }
-    idx i = *found;
+void subnetwork<State>::remove(idx i) {
     R_.reset();
     for (auto [j, value] : row_[i]) {
         std::erase(column_[j], i);
@@ -220,7 +222,7 @@ void subnetwork<State>::remove(const State &x) {
     }
     row_[i].clear();
     column_[i].clear();
-    row_of_.erase(x);
+    row_of_.erase(states_[i]);
     empty_rows_.insert(i);
 }
 
@@ -239,6 +241,8 @@ void subnetwork<State>::compact_rows() {
         row_[b] = std::move(row_[a]);
         column_[b] = std::move(column_[a]);
         diagonal_[b] = diagonal_[a];
+        entered_[b] = entered_[a];
+        changed_row_[b] = 1;
         if (!level_.empty()) {
             level_[b] = level_[a];
         }
@@ -247,6 +251,8 @@ void subnetwork<State>::compact_rows() {
     row_.resize(n);
     column_.resize(n);
     diagonal_.resize(n);
+    entered_.resize(n);
+    changed_row_.resize(n);
     if (!level_.empty()) {
         level_.resize(n);
     }
@@ -317,22 +323,27 @@ void subnetwork<State>::move_row(idx from, idx to) {
 // Make D exactly `next`, keeping each retained state's row when possible.
 template <typename State, detail::oracle<State> Rates>
 void update_subnetwork(subnetwork<State> &D, array<State> next, const Rates &rates) {
-    D.remember_states();
-    unordered_set<State> wanted(next.begin(), next.end());
-    array<idx> leaving = num::filter(D.size(), [&](idx i) { return !wanted.contains(D.state(i)); });
-    array<State> leaving_states;
-    for (idx i : leaving) {
-        leaving_states.push_back(D.state(i));
+    D.begin_update();
+    array<unsigned char> retained(D.states_.size(), 0);
+    array<unsigned char> already_present(next.size(), 0);
+    for (idx k = 0; k < next.size(); ++k) {
+        if (const auto i = D.find(next[k])) {
+            retained[*i] = 1;
+            already_present[k] = 1;
+        }
     }
-    for (const State &x : leaving_states) {
-        D.remove(x);
+    for (idx i = 0; i < retained.size(); ++i) {
+        if (!retained[i]) {
+            D.remove(i);
+        }
     }
-    for (State &x : next) {
-        if (!D.find(x)) {
-            D.insert(std::move(x), rates);
+    for (idx k = 0; k < next.size(); ++k) {
+        if (!already_present[k] && !D.find(next[k])) {
+            D.insert(std::move(next[k]), rates);
         }
     }
     D.compact_rows();
+    D.finish_update();
     if (D.size() == 0) {
         throw std::invalid_argument("a subnetwork must contain at least one state");
     }

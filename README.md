@@ -8,6 +8,9 @@ using namespace subsweep;
 ## Rate oracle
 
 A state must be regular and hashable. `subsweep::state<N>` provides an integer-lattice state.
+When a physical state is expensive to copy or hash, pass a stable `num::idx` instead. Keep the
+physical states and their ID map in the oracle; `D.states()` then contains only those IDs, which
+the oracle resolves while constructing rates or sampling an exterior state.
 
 The rate oracle adds one state to a subnetwork and samples its first exterior state:
 
