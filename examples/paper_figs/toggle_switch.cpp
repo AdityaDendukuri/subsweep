@@ -30,6 +30,10 @@ namespace {
 
 constexpr real final_time = 500.0;
 constexpr int basin = 30; // V count that counts as having left the U basin
+constexpr std::array<const char *, 5> orange_shades{"#8c3b13", "#b54f18", "#d96b26", "#ec8d4a",
+                                                    "#f2b27b"};
+constexpr std::array<const char *, 5> blue_shades{"#174a6e", "#236b94", "#2980b9", "#519dcc",
+                                                  "#83b7d9"};
 
 array<trajectory<state<2>>>
 simulate_ssa_ensemble(const reaction_network<2, level_function<2>> &rates, const state<2> &initial,
@@ -92,10 +96,10 @@ void plot_trajectory_comparison(const reaction_network<2, level_function<2>> &hi
     const real sweep_exits = static_cast<real>(transitions(high_sweep));
     num::plt::subplot(1, 3);
     num::plt::figure(1800, 600, 21);
-    phase_panel(high_ssa, walkers, "SSA trajectories", "#f2b27b", high_initial, 76.0, 83.0, 105.0,
-                "(a)", 18, true);
+    phase_panel(high_ssa, walkers, "SSA trajectories", orange_shades, high_initial, 76.0, 83.0,
+                105.0, "(a)", 18, true);
     num::plt::next();
-    phase_panel(high_sweep, walkers, "Subsweep trajectories", "#83b7d9", high_initial, 76.0, 83.0,
+    phase_panel(high_sweep, walkers, "Subsweep trajectories", blue_shades, high_initial, 76.0, 83.0,
                 105.0, "(b)", 18, false);
     num::plt::next();
     num::plt::plot(array<real>{1.0}, array<real>{ssa_events}, "SSA reaction events",
@@ -107,7 +111,8 @@ void plot_trajectory_comparison(const reaction_network<2, level_function<2>> &hi
     num::plt::xlim(0.5, 2.5);
     num::plt::ylim(1.0e4, 1.0e7);
     num::plt::semilogy();
-    num::plt::legend("top right", 18);
+    num::plt::legend("top right", 15);
+    num::plt::square();
     num::plt::savefig("toggle_trajectories.png");
 
     std::cout << "high barrier: left the U basin, SSA " << escaped(high_ssa) << '/' << walkers
@@ -155,10 +160,10 @@ void plot_fixed_event_budget(const reaction_network<2, level_function<2>> &high,
         subsweep_walkers(high, high_initial, walkers, final_time, capped).trajectories;
 
     num::plt::subplot(1, 3);
-    phase_panel(ssa_capped, walkers, "SSA trajectories", "#e67e22", high_initial, 76.0, 83.0, 105.0,
-                "SSA after 300 reaction events");
+    phase_panel(ssa_capped, walkers, "SSA trajectories", orange_shades, high_initial, 76.0, 83.0,
+                105.0, "SSA after 300 reaction events");
     num::plt::next();
-    phase_panel(sweep_capped, walkers, "Ordered subsweep trajectories", "#2980b9", high_initial,
+    phase_panel(sweep_capped, walkers, "Ordered subsweep trajectories", blue_shades, high_initial,
                 76.0, 83.0, 105.0, "Ordered subsweep after 300 exits");
     num::plt::next();
 

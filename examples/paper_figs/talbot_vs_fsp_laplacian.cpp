@@ -53,13 +53,14 @@ void plot_error_by_node_count(const num::hessenberg_resolvent &solver, const num
         error_1.push_back(l1_error(p, exact));
     }
 
-    num::plt::plot(nodes, error_inf, "L_inf error", "linespoints pt 7 lw 2 lc rgb '#1f77b4'");
-    num::plt::plot(nodes, error_1, "L_1 error", "linespoints pt 5 lw 2 lc rgb '#ff7f0e'");
+    num::plt::plot(nodes, error_inf, "L∞ error", "linespoints pt 7 lw 2 lc rgb '#1f77b4'");
+    num::plt::plot(nodes, error_1, "L1 error", "linespoints pt 5 lw 2 lc rgb '#ff7f0e'");
     num::plt::panel_label("(a)");
     num::plt::xlabel("Contour nodes");
     num::plt::ylabel("Error");
     num::plt::semilogy();
     num::plt::legend("top right", 15);
+    num::plt::square();
 }
 
 void plot_error_by_time(const num::mat<real> &Q, const num::hessenberg_resolvent &solver,
@@ -78,9 +79,10 @@ void plot_error_by_time(const num::mat<real> &Q, const num::hessenberg_resolvent
     num::plt::plot(times, error_24, "M = 24", "lines lw 2 lc rgb '#9467bd'");
     num::plt::panel_label("(b)");
     num::plt::xlabel("Time");
-    num::plt::ylabel("L_inf error");
+    num::plt::ylabel("L∞ error");
     num::plt::loglog();
     num::plt::legend("top left", 15);
+    num::plt::square();
 }
 
 void plot_ranked_density(const num::hessenberg_resolvent &solver, const num::vec<real> &p0,
@@ -103,6 +105,7 @@ void plot_ranked_density(const num::hessenberg_resolvent &solver, const num::vec
     num::plt::xlabel("State rank");
     num::plt::ylabel("Probability");
     num::plt::legend("top right", 15);
+    num::plt::square();
 }
 
 } // namespace

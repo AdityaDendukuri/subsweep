@@ -182,11 +182,14 @@ inline void finish_panel(idx panel, idx panel_count) {
     std::string label = "(";
     label.push_back(static_cast<char>('a' + panel));
     label += ")";
-    num::plt::panel_label(label);
+    num::plt::title(label);
     num::plt::xlabel("Time");
-    num::plt::ylabel("Committor expectation");
+    if (panel == 0) {
+        num::plt::ylabel("Committor expectation");
+    }
     num::plt::semilogx();
     num::plt::ylim(-0.02, 1.02);
+    num::plt::square();
     if (panel + 1 < panel_count) {
         num::plt::next();
     }

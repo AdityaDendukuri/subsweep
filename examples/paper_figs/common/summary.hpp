@@ -85,9 +85,9 @@ inline real standardized_rms(const trajectory_summary &left, const trajectory_su
 // one phase-plane panel of (u, v) trajectories with the start and basin markers
 template <int Species>
 inline void phase_panel(const array<trajectory<state<Species>>> &trajectories, idx count,
-                        const char *label, const char *color, const state<Species> &start,
-                        real u_basin, real v_basin, real plot_max, const char *title,
-                        int legend_font_size = 15, bool show_legend = true) {
+                        const char *label, const std::array<const char *, 5> &colors,
+                        const state<Species> &start, real u_basin, real v_basin, real plot_max,
+                        const char *title, int legend_font_size = 15, bool show_legend = true) {
     for (idx i = 0; i < count && i < trajectories.size(); ++i) {
         array<real> u, v;
         for (const auto &x : trajectories[i].states) {
@@ -95,7 +95,7 @@ inline void phase_panel(const array<trajectory<state<Species>>> &trajectories, i
             num::append(v, static_cast<real>(x[1]));
         }
         num::plt::plot(u, v, i == 0 ? label : "",
-                       std::string("lines lw 0.8 lc rgb '") + color + "'");
+                       std::string("lines lw 0.8 lc rgb '") + colors[i % colors.size()] + "'");
     }
     num::plt::plot(array<real>{real(start[0])}, array<real>{real(start[1])}, "Start",
                    "points pt 9 ps 1.8 lc rgb '#000000'");
@@ -108,6 +108,7 @@ inline void phase_panel(const array<trajectory<state<Species>>> &trajectories, i
     num::plt::ylabel("V");
     num::plt::xlim(0.0, plot_max);
     num::plt::ylim(0.0, plot_max);
+    num::plt::equal_axes();
     if (show_legend) {
         num::plt::legend("top right", legend_font_size);
     }

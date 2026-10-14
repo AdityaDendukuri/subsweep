@@ -48,7 +48,7 @@ void plot_marginals(const distribution<state<4>> &density,
                     const distribution<state<4>> &reference) {
     const char *names[] = {"S", "E", "C", "P"};
     num::plt::subplot(1, 4);
-    num::plt::figure(1880, 470, 18);
+    num::plt::figure(1760, 440, 18);
     for (idx species = 0; species < 4; ++species) {
         array<real> reference_x, reference_y, sweep_x, sweep_y;
         for (const auto &[count, value] : marginal(reference, species)) {
@@ -62,9 +62,13 @@ void plot_marginals(const distribution<state<4>> &density,
         num::plt::plot(reference_x, reference_y, "",
                        "linespoints pt 7 ps 0.8 lw 2.5 lc rgb '#355f8a'");
         num::plt::plot(sweep_x, sweep_y, "", "points pt 13 ps 1.2 lw 2 lc rgb '#d45d3f'");
-        num::plt::panel_label(std::string("(") + char('a' + species) + ") " + names[species]);
+        num::plt::panel_label(std::string("(") + char('a' + species) + ")");
+        num::plt::title(names[species]);
         num::plt::xlabel("Molecule count");
-        num::plt::ylabel("Probability");
+        if (species == 0) {
+            num::plt::ylabel("Probability");
+        }
+        num::plt::square();
         real left = std::min(reference_x.front(), sweep_x.front()) - 0.5;
         real right = std::max(reference_x.back(), sweep_x.back()) + 0.5;
         num::plt::xlim(left, right);
