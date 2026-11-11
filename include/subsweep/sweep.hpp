@@ -29,6 +29,12 @@ enum class regime {
     sparse,
 };
 
+// how the last interior state is sampled
+enum class boundary_sampling {
+    standard,
+    lu,
+};
+
 // everything a sweep needs besides the chain
 struct sweep_settings {
     // the largest number of states in one subnetwork
@@ -40,6 +46,7 @@ struct sweep_settings {
     // break ties in shedding by the chain's levels, highest level first
     bool shed_by_level = false;
     subsweep::regime regime = subsweep::regime::automatic;
+    subsweep::boundary_sampling sampling = subsweep::boundary_sampling::standard;
     unsigned seed = 42;
 
     // The most sweeps of one walker.

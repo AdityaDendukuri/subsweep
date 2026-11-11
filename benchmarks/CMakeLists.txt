@@ -11,7 +11,8 @@ add_executable(block_law_reuse block_law_reuse.cpp)
 target_link_libraries(block_law_reuse PRIVATE subsweep)
 
 add_executable(factor_sampling factor_sampling.cpp)
-target_link_libraries(factor_sampling PRIVATE subsweep)
+target_link_libraries(factor_sampling PRIVATE subsweep numerics::plot)
+target_include_directories(factor_sampling PRIVATE ${CMAKE_SOURCE_DIR}/examples)
 
 add_executable(factor_laplace factor_laplace.cpp)
 target_link_libraries(factor_laplace PRIVATE subsweep)
@@ -25,3 +26,7 @@ target_link_libraries(factor_time_test PRIVATE subsweep)
 
 add_executable(cut_time_scaling cut_time_scaling.cpp)
 target_link_libraries(cut_time_scaling PRIVATE subsweep numerics::plot)
+
+add_executable(stiff_enzyme_scaling stiff_enzyme_scaling.cpp)
+target_link_libraries(stiff_enzyme_scaling PRIVATE subsweep numerics::plot)
+target_include_directories(stiff_enzyme_scaling PRIVATE ${CMAKE_SOURCE_DIR}/examples)

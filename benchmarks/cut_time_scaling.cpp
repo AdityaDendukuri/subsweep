@@ -13,8 +13,12 @@ using namespace subsweep;
 namespace {
 
 // Benchmark settings.
-const array<idx> sizes{512, 729, 1000, 1331, 1728, 2197, 2744};
+const array<idx> sizes{512, 729,  1000, 1331, 1728, 2197, 2744, 3375,
+                       4096, 4913, 5832, 6859, 8000, 10000, 12000, 14000};
 constexpr idx probes = 80;
+constexpr idx accuracy_size = 4096;
+const array<idx> probe_counts{10, 12, 16, 20, 25, 32, 40, 50,
+                              64, 80, 100, 128, 160, 200, 256, 320};
 constexpr idx lanczos_steps = 32;
 constexpr real lanczos_tolerance = 1e-2;
 constexpr idx random_seed = 7;
@@ -113,12 +117,26 @@ std::string label(const std::string &method, real exponent) {
     return text.str();
 }
 
+std::string probe_fit_label(real exponent) {
+    std::ostringstream text;
+    text << "Power-law fit, p^{" << std::fixed << std::setprecision(2) << exponent << '}';
+    return text.str();
+}
+
+real maximum_score_error(view<const real> estimate, view<const real> exact) {
+    real exact_max = *std::max_element(exact.begin(), exact.end());
+    real estimate_max = *std::max_element(estimate.begin(), estimate.end());
+    return std::abs(estimate_max - exact_max) / exact_max;
+}
+
 } // namespace
 
 int main() {
     array<real> n_values;
     array<real> dense_update_times;
     array<real> sparse_approximation_times;
+    array<real> probe_values, median_errors;
+    num::series error_band;
     for (idx n : sizes) {
         // D initially contains every graph vertex except exterior_vertex.
         idx exterior_vertex = n;
@@ -166,13 +184,51 @@ int main() {
         n_values.push_back(static_cast<real>(n));
         dense_update_times.push_back(dense_update_seconds);
         sparse_approximation_times.push_back(sparse_approximation_seconds);
+        if (n == accuracy_size) {
+            array<real> lower_errors, upper_errors;
+            for (idx probe_count : probe_counts) {
+                array<real> errors;
+                for (idx repeat = 0; repeat < 9; ++repeat) {
+                    auto estimate = approximate_cut_time_scores(
+                        D, rho,
+                        {.preconditioner = num::ac2,
+                         .probes = probe_count,
+                         .lanczos_steps = lanczos_steps,
+                         .tolerance = lanczos_tolerance,
+                         .seed = static_cast<unsigned>(random_seed + repeat)});
+                    errors.push_back(maximum_score_error(estimate, exact_scores));
+                }
+                std::sort(errors.begin(), errors.end());
+                probe_values.push_back(static_cast<real>(probe_count));
+                lower_errors.push_back(errors[2]);
+                median_errors.push_back(errors[4]);
+                upper_errors.push_back(errors[6]);
+            }
+            for (idx i = 0; i < probe_values.size(); ++i) {
+                error_band.emplace_back(probe_values[i], upper_errors[i]);
+            }
+            for (idx i = probe_values.size(); i-- > 0;) {
+                error_band.emplace_back(probe_values[i], lower_errors[i]);
+            }
+        }
     }
     if (n_values.size() > 1) {
         const real dense_update_exponent = compute_slope(n_values, dense_update_times);
         const real sparse_approximation_exponent =
             compute_slope(n_values, sparse_approximation_times);
-        num::plt::subplot(1, 1);
-        num::plt::figure(850, 620, 20);
+        const real probe_exponent = compute_slope(probe_values, median_errors);
+        real log_scale = 0.0;
+        for (idx i = 0; i < probe_values.size(); ++i) {
+            log_scale += std::log(median_errors[i]) - probe_exponent * std::log(probe_values[i]);
+        }
+        log_scale /= static_cast<real>(probe_values.size());
+        array<real> fitted_errors;
+        for (real probe_count : probe_values) {
+            fitted_errors.push_back(std::exp(log_scale) * std::pow(probe_count, probe_exponent));
+        }
+        num::plt::subplot(1, 2);
+        num::plt::subplot_spacing(0.16);
+        num::plt::figure(1300, 480, 18);
         num::plt::plot(n_values, dense_update_times,
                        label("Retained dense Cholesky + Woodbury", dense_update_exponent),
                        "linespoints lw 3 pt 7 ps 1.2 lc rgb '#355f8a'");
@@ -181,9 +237,22 @@ int main() {
             label("Shared AC2: PCG + 80 probes + Lanczos", sparse_approximation_exponent),
             "linespoints lw 3 pt 5 ps 1.3 lc rgb '#d45d3f'");
         num::plt::xlabel("Subnetwork states");
-        num::plt::ylabel("Cut-time score time (s)");
+        num::plt::ylabel("Time for all cut-time scores (s)");
         num::plt::loglog();
-        num::plt::legend("top left", 15);
+        num::plt::legend("top left", 13);
+        num::plt::panel_label("(a)");
+        num::plt::next();
+        num::plt::plot(error_band, std::string{},
+                       "filledcurves closed fs transparent solid 0.16 noborder lc rgb '#2a9d8f'");
+        num::plt::plot(probe_values, fitted_errors, probe_fit_label(probe_exponent),
+                       "lines dt 2 lw 2.5 lc rgb '#355f8a'");
+        num::plt::plot(probe_values, median_errors, "Median of nine",
+                       "points pt 5 ps 1.2 lc rgb '#2a9d8f'");
+        num::plt::xlabel("Gaussian probes");
+        num::plt::ylabel("Relative error in maximum score");
+        num::plt::loglog();
+        num::plt::legend("top right", 13);
+        num::plt::panel_label("(b)");
         num::plt::savefig("cut_time_scaling.png");
     }
 }

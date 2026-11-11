@@ -21,14 +21,6 @@ simulate_ssa_ensemble(const reaction_network<3, level_function<3>> &rates, idx w
     return trajectories;
 }
 
-idx count_transitions(const array<trajectory<state<3>>> &trajectories) {
-    idx total = 0;
-    for (const auto &trajectory : trajectories) {
-        total += trajectory.sweeps();
-    }
-    return total;
-}
-
 void plot_species_means(const array<trajectory<state<3>>> &sweep_trajectories,
                         const array<trajectory<state<3>>> &ssa_trajectories, real final_time,
                         idx samples) {
@@ -41,7 +33,8 @@ void plot_species_means(const array<trajectory<state<3>>> &sweep_trajectories,
     std::ofstream accuracy("oregonator_accuracy.csv");
     accuracy << "species,subsweep_vs_ssa_relative_rmse,ssa_split_relative_rmse,standardized_rms\n";
     num::plt::subplot(1, 3);
-    num::plt::figure(1440, 480, 18);
+    num::plt::subplot_spacing(0.11);
+    num::plt::figure(1320, 420, 18);
     for (idx component = 0; component < 3; ++component) {
         trajectory_summary sweep = summarize(sweep_trajectories, times, component);
         trajectory_summary reference = summarize(ssa_trajectories, times, component);
@@ -54,12 +47,18 @@ void plot_species_means(const array<trajectory<state<3>>> &sweep_trajectories,
 
         plot_confidence_band(times, sweep, "#1f77b4");
         plot_confidence_band(times, reference, "#ff7f0e");
-        num::plt::plot(times, sweep.mean, "", "lines lw 3 lc rgb '#1f77b4'");
-        num::plt::plot(times, reference.mean, "", "lines lw 3 lc rgb '#ff7f0e'");
-        num::plt::panel_label(labels[component]);
+        num::plt::plot(times, sweep.mean, component == 0 ? "Subsweep" : "",
+                       "lines lw 3 lc rgb '#1f77b4'");
+        num::plt::plot(times, reference.mean, component == 0 ? "SSA" : "",
+                       "lines lw 3 lc rgb '#ff7f0e'");
+        num::plt::panel_label(std::string("(") + char('a' + component) + ")");
+        num::plt::title(labels[component]);
         num::plt::xlabel("Time");
         num::plt::ylabel("Molecule count");
         num::plt::xlim(0.0, final_time);
+        if (component == 0) {
+            num::plt::legend("top right", 14);
+        }
         if (component + 1 < 3) {
             num::plt::next();
         }
@@ -85,10 +84,5 @@ int main() {
     auto ssa_trajectories =
         simulate_ssa_ensemble(rate_oracle, ssa_walkers, final_time, settings.sweep_limit);
 
-    idx ssa_event_count = count_transitions(ssa_trajectories);
-    idx sweep_exits = count_transitions(sweep_trajectories);
     plot_species_means(sweep_trajectories, ssa_trajectories, final_time, samples);
-    std::cout << "Oregonator: subsweep exits=" << sweep_exits
-              << ", SSA reaction events=" << ssa_event_count
-              << ", event reduction=" << real(ssa_event_count) / real(sweep_exits) << "x\n";
 }

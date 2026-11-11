@@ -50,6 +50,14 @@ int main() {
     auto sequence = subsweep_population(rates, state<1>{0}, 3, one_state);
     check::that(sequence.sweeps() == 3, "population: requested sweeps are recorded");
 
+    sweep_settings lu_sampling = one_state;
+    lu_sampling.sampling = boundary_sampling::lu;
+    auto lu_trajectories = subsweep_walkers(rates, state<1>{0}, 1, 1.1, lu_sampling).trajectories;
+    check::that(lu_trajectories[0].states == trajectories[0].states,
+                "walker: LU sampling follows the same one-path chain");
+    auto lu_sequence = subsweep_population(rates, state<1>{0}, 3, lu_sampling);
+    check::that(lu_sequence.sweeps() == 3, "population: LU sampling records the requested sweeps");
+
     auto supplied =
         subsweep_population(rates, state<1>{0}, 2, array<state<1>>{{0}, {1}, {2}}, one_state);
     check::that(supplied.transforms.front().R.n_rows() == 3,

@@ -94,7 +94,13 @@ settings.regime = regime::automatic;
 
 ## Factor sampling
 
-Pass a `factor_sampler` to the boundary operation to use the two-stage factor construction:
+Select the two-stage LU construction in a complete sweep with:
+
+```cpp
+settings.sampling = boundary_sampling::lu;
+```
+
+For a user-written loop, pass a `factor_sampler` directly to the boundary operation:
 
 ```cpp
 auto LU = num::lu(D.matrix(), num::no_pivot);

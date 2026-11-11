@@ -92,27 +92,15 @@ void plot_trajectory_comparison(const reaction_network<2, level_function<2>> &hi
     sweep_settings sweep = settings;
     sweep.seed = 8;
     auto high_sweep = subsweep_walkers(high, high_initial, walkers, final_time, sweep).trajectories;
-    const real ssa_events = static_cast<real>(reaction_events(high_ssa));
-    const real sweep_exits = static_cast<real>(transitions(high_sweep));
-    num::plt::subplot(1, 3);
-    num::plt::figure(1800, 600, 21);
+    num::plt::subplot(1, 2);
+    num::plt::figure(1200, 500, 20);
     phase_panel(high_ssa, walkers, "SSA trajectories", orange_shades, high_initial, 76.0, 83.0,
                 105.0, "(a)", 18, true);
+    num::plt::title("SSA");
     num::plt::next();
     phase_panel(high_sweep, walkers, "Subsweep trajectories", blue_shades, high_initial, 76.0, 83.0,
                 105.0, "(b)", 18, false);
-    num::plt::next();
-    num::plt::plot(array<real>{1.0}, array<real>{ssa_events}, "SSA reaction events",
-                   "impulses lw 28 lc rgb '#e67e22'");
-    num::plt::plot(array<real>{2.0}, array<real>{sweep_exits}, "Subnetwork exits",
-                   "impulses lw 28 lc rgb '#2980b9'");
-    num::plt::panel_label("(c)");
-    num::plt::ylabel("Recorded transitions");
-    num::plt::xlim(0.5, 2.5);
-    num::plt::ylim(1.0e4, 1.0e7);
-    num::plt::semilogy();
-    num::plt::legend("top right", 15);
-    num::plt::square();
+    num::plt::title("Subsweep");
     num::plt::savefig("toggle_trajectories.png");
 
     std::cout << "high barrier: left the U basin, SSA " << escaped(high_ssa) << '/' << walkers

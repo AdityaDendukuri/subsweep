@@ -3,7 +3,7 @@
 
 #include "stats/selection.hpp"
 #include "stochastic/rng.hpp"
-#include "subsweep/exit.hpp"
+#include "subsweep/factor_sampling.hpp"
 #include "subsweep/laplace.hpp"
 #include "subsweep/selection.hpp"
 #include "subsweep/sweep.hpp"
@@ -46,7 +46,8 @@ template <typename State, detail::oracle<State> Rates, typename SelectD, typenam
 [[nodiscard]] walker_sweep_result<State>
 sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_time,
               SelectD select_D, ComputeZ compute_Z, idx sweep_limit, unsigned seed,
-              bool keep_subnetworks = false) {
+              bool keep_subnetworks = false,
+              boundary_sampling sampling = boundary_sampling::standard) {
     if (walkers == 0 || !(final_time > 0.0)) {
         throw std::invalid_argument("walker subsweep needs walkers and a positive final time");
     }
@@ -137,11 +138,19 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
             last_interior_probabilities.push_back(last_interior_law(Z_row, w));
         }
 
+        std::optional<factor_sampler> factors;
+        if (sampling == boundary_sampling::lu) {
+            auto LU = num::lu(D.matrix(), num::no_pivot);
+            factors.emplace(LU, w);
+        }
+
         for (idx a = 0; a < active.size(); ++a) {
             // Sample the last interior state and add its conditional expected sweep duration.
             idx walker = active[a];
             idx k = entrance_of[a];
-            idx j = sample_last_interior_state(last_interior_probabilities[k], random[walker]);
+            idx j = factors ? factors->sample_last_interior(*D.find(entrance[k]), random[walker])
+                            : sample_last_interior_state(last_interior_probabilities[k],
+                                                         random[walker]);
             if (keep_subnetworks) {
                 trajectories[walker].subnetwork.push_back(sequence.R.size() - 1);
                 trajectories[walker].i.push_back(*D.find(entrance[k]));
@@ -179,7 +188,8 @@ template <typename State, detail::oracle<State> Rates>
     return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
         return sweep_walkers(rates, initial, walkers, final_time,
                              capacity_selection<State>(rates, settings), compute_Z,
-                             settings.sweep_limit, settings.seed, settings.keep_subnetworks);
+                             settings.sweep_limit, settings.seed, settings.keep_subnetworks,
+                             settings.sampling);
     });
 }
 

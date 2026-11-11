@@ -100,9 +100,9 @@ inline void phase_panel(const array<trajectory<state<Species>>> &trajectories, i
     num::plt::plot(array<real>{real(start[0])}, array<real>{real(start[1])}, "Start",
                    "points pt 9 ps 1.8 lc rgb '#000000'");
     num::plt::plot(array<real>{u_basin}, array<real>{0.06 * v_basin}, "U-high basin",
-                   "points pt 7 ps 2.0 lc rgb '#2980b9'");
+                   "points pt 9 ps 2.3 lc rgb '#7b2cbf'");
     num::plt::plot(array<real>{0.06 * u_basin}, array<real>{v_basin}, "V-high basin",
-                   "points pt 7 ps 2.0 lc rgb '#d35400'");
+                   "points pt 11 ps 2.3 lc rgb '#2a9d8f'");
     num::plt::panel_label(title);
     num::plt::xlabel("U");
     num::plt::ylabel("V");

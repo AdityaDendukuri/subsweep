@@ -172,24 +172,33 @@ inline curves population_committor_means(const laplacian_problem &problem, idx i
     return result;
 }
 
-inline void plot_curves(const array<real> &times, const curves &c, const std::string &style, bool) {
+inline void plot_curves(const array<real> &times, const curves &c, const std::string &style,
+                        bool label) {
+    array<real> log_times(times.size());
+    std::ranges::transform(times, log_times.begin(), [](real time) { return std::log10(time); });
     for (idx j = 0; j < committor_count; ++j) {
-        num::plt::plot(times, c[j], "", style + " lc " + std::to_string(j + 1));
+        num::plt::plot(log_times, c[j], label ? "C" + std::to_string(j + 1) : "",
+                       style + " lc " + std::to_string(j + 1));
     }
 }
 
-inline void finish_panel(idx panel, idx panel_count) {
+inline void finish_panel(idx panel, idx panel_count, idx basin) {
     std::string label = "(";
     label.push_back(static_cast<char>('a' + panel));
     label += ")";
-    num::plt::title(label);
-    num::plt::xlabel("Time");
+    num::plt::panel_label(label);
+    num::plt::title("Initial basin " + std::to_string(basin + 1));
+    num::plt::xlabel("log_{10}(time)");
     if (panel == 0) {
         num::plt::ylabel("Committor expectation");
     }
-    num::plt::semilogx();
+    num::plt::xlim(-12.0, -5.0);
     num::plt::ylim(-0.02, 1.02);
     num::plt::square();
+    if (panel == 0) {
+        num::plt::legend("top right", 13);
+        num::plt::legend_rows(1);
+    }
     if (panel + 1 < panel_count) {
         num::plt::next();
     }

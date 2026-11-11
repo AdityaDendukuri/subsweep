@@ -56,9 +56,11 @@ inline reaction_network<2, level_function<2>> toggle_switch(real scale) {
 }
 
 // substrate and enzyme bind, unbind, and form product
-inline reaction_network<4> michaelis_menten() {
-    return {{reaction<4>{{-1, -1, 1, 0}, [](const state<4> &x) { return 0.01 * x[0] * x[1]; }},
-             reaction<4>{{1, 1, -1, 0}, [](const state<4> &x) { return 0.1 * x[2]; }},
+inline reaction_network<4> michaelis_menten(real fast_scale = 1.0) {
+    return {{reaction<4>{{-1, -1, 1, 0},
+                         [=](const state<4> &x) { return fast_scale * 0.01 * x[0] * x[1]; }},
+             reaction<4>{{1, 1, -1, 0},
+                         [=](const state<4> &x) { return fast_scale * 0.1 * x[2]; }},
              reaction<4>{{0, 1, -1, 1}, [](const state<4> &x) { return 0.1 * x[2]; }}}};
 }
 

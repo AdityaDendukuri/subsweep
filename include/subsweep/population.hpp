@@ -1,7 +1,7 @@
 // Subnetwork sweeping with retained walker counts.
 #pragma once
 
-#include "subsweep/exit.hpp"
+#include "subsweep/factor_sampling.hpp"
 #include "subsweep/laplace.hpp"
 #include "subsweep/selection.hpp"
 #include "subsweep/sweep.hpp"
@@ -24,7 +24,8 @@ struct population_sweep_result {
 template <typename State, detail::oracle<State> Rates, typename SelectD, typename ComputeZ>
 [[nodiscard]] population_sweep_result<State>
 sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD select_D,
-                 ComputeZ compute_Z, idx walkers, real negligible_mass, unsigned seed) {
+                 ComputeZ compute_Z, idx walkers, real negligible_mass, unsigned seed,
+                 boundary_sampling sampling = boundary_sampling::standard) {
     if (sweeps == 0) {
         throw std::invalid_argument("population subsweep needs a positive sweep count");
     }
@@ -108,11 +109,17 @@ sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD s
         update_factor(Z, D, compute_Z);
         u = occupation_times(*Z, rho_D);
         num::vec<real> w = D.exit_rates();
-        num::vec<real> last_interior_probability = last_interior_law(u, w);
-        array<idx> last_interior =
-            sample_last_interior_counts(last_interior_probability, walkers, random);
-        unordered_map<State, idx> first_exterior =
-            sample_first_exterior_counts(rates, D, last_interior, random);
+        unordered_map<State, idx> first_exterior;
+        if (sampling == boundary_sampling::lu) {
+            auto LU = num::lu(D.matrix(), num::no_pivot);
+            factor_sampler factors(LU, w);
+            first_exterior = sample_boundary_counts(rates, D, rho_D, walkers, factors, random);
+        } else {
+            num::vec<real> last_interior_probability = last_interior_law(u, w);
+            array<idx> last_interior =
+                sample_last_interior_counts(last_interior_probability, walkers, random);
+            first_exterior = sample_first_exterior_counts(rates, D, last_interior, random);
+        }
 
         // sampled_mass / exact_mass carries the empirical population at every Laplace node
         real exact_total = 0.0;
@@ -143,9 +150,9 @@ template <typename State, detail::oracle<State> Rates>
 subsweep_population(const Rates &rates, const State &initial, idx sweeps,
                     const sweep_settings &settings = {}) {
     return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
-        return sweep_population(rates, initial, sweeps,
-                                capacity_selection<State>(rates, settings, false), compute_Z,
-                                settings.walker_count(), settings.negligible_mass, settings.seed);
+        return sweep_population(
+            rates, initial, sweeps, capacity_selection<State>(rates, settings, false), compute_Z,
+            settings.walker_count(), settings.negligible_mass, settings.seed, settings.sampling);
     });
 }
 
@@ -167,7 +174,8 @@ subsweep_population(const Rates &rates, const State &initial, idx sweeps,
     };
     return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
         return sweep_population(rates, initial, sweeps, select_D, compute_Z,
-                                settings.walker_count(), settings.negligible_mass, settings.seed);
+                                settings.walker_count(), settings.negligible_mass, settings.seed,
+                                settings.sampling);
     });
 }
 

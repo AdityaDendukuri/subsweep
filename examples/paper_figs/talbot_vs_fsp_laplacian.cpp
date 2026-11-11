@@ -1,5 +1,5 @@
 // Talbot inversion of the resolvent against a Krylov reference on a random
-// Markov generator: error in the node count and in time, and the ranked density
+// Markov generator: error in the node count and in time
 #include <numerics.hpp>
 
 namespace {
@@ -59,7 +59,7 @@ void plot_error_by_node_count(const num::hessenberg_resolvent &solver, const num
     num::plt::xlabel("Contour nodes");
     num::plt::ylabel("Error");
     num::plt::semilogy();
-    num::plt::legend("top right", 15);
+    num::plt::legend("bottom left", 14);
     num::plt::square();
 }
 
@@ -81,30 +81,7 @@ void plot_error_by_time(const num::mat<real> &Q, const num::hessenberg_resolvent
     num::plt::xlabel("Time");
     num::plt::ylabel("L∞ error");
     num::plt::loglog();
-    num::plt::legend("top left", 15);
-    num::plt::square();
-}
-
-void plot_ranked_density(const num::hessenberg_resolvent &solver, const num::vec<real> &p0,
-                         const num::vec<real> &exact) {
-    num::array<num::idx> order(exact.size());
-    std::iota(order.begin(), order.end(), 0);
-    std::ranges::sort(order, [&](num::idx i, num::idx j) { return exact[i] > exact[j]; });
-
-    num::vec<real> p14 = talbot(solver, p0, 1.0, 14);
-    num::array<double> rank(exact.size()), exact_sorted(exact.size()), talbot_sorted(exact.size());
-    for (num::idx k = 0; k < exact.size(); ++k) {
-        rank[k] = static_cast<double>(k + 1);
-        exact_sorted[k] = exact[order[k]];
-        talbot_sorted[k] = p14[order[k]];
-    }
-
-    num::plt::plot(rank, exact_sorted, "Krylov reference", "lines lw 3 lc rgb '#000000'");
-    num::plt::plot(rank, talbot_sorted, "Talbot (M = 14)", "points pt 6 ps 0.8 lc rgb '#1f77b4'");
-    num::plt::panel_label("(c)");
-    num::plt::xlabel("State rank");
-    num::plt::ylabel("Probability");
-    num::plt::legend("top right", 15);
+    num::plt::legend("bottom left", 14);
     num::plt::square();
 }
 
@@ -119,12 +96,10 @@ int main() {
     num::hessenberg_resolvent solver(Q);
     num::vec<real> exact = reference(Q, p0, 1.0);
 
-    num::plt::subplot(1, 3);
-    num::plt::figure(1500, 500, 18);
+    num::plt::subplot(1, 2);
+    num::plt::figure(1040, 460, 18);
     plot_error_by_node_count(solver, p0, exact);
     num::plt::next();
     plot_error_by_time(Q, solver, p0);
-    num::plt::next();
-    plot_ranked_density(solver, p0, exact);
     num::plt::savefig("talbot_vs_fsp_laplacian.png");
 }

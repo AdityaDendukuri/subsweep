@@ -1,192 +1,223 @@
-// compare inverse-row and triangular-factor sampling for the same exit law
+#include "common/oregonator.hpp"
+#include "plot/plot.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <iomanip>
 #include <iostream>
 #include <subsweep.hpp>
 
 using namespace subsweep;
+using namespace subsweep::examples;
 
 namespace {
 
-num::spmat rate_matrix(idx n) {
-    array<idx> rows, columns;
-    array<real> values;
-    for (idx i = 0; i < n; ++i) {
-        real diagonal = 0.1 + 0.001 * static_cast<real>(i + 1);
-        for (idx j = 0; j < n; ++j) {
-            if (i == j) {
-                continue;
-            }
-            real rate = 0.01 + 0.001 * static_cast<real>((7 * i + 11 * j) % 17);
-            rows.push_back(i);
-            columns.push_back(j);
-            values.push_back(-rate);
-            diagonal += rate;
-        }
-        rows.push_back(i);
-        columns.push_back(i);
-        values.push_back(diagonal);
+constexpr idx reference_population = 1000000;
+constexpr idx reaction_steps = 20;
+
+template <class Function>
+real median_seconds(Function &&function) {
+    array<real> seconds;
+    for (idx repeat = 0; repeat < 11; ++repeat) {
+        auto start = std::chrono::steady_clock::now();
+        function(repeat);
+        seconds.push_back(
+            std::chrono::duration<real>(std::chrono::steady_clock::now() - start).count());
     }
-    return num::spmat::from_triplets(n, n, rows, columns, values);
+    std::sort(seconds.begin(), seconds.end());
+    return seconds[seconds.size() / 2];
 }
 
-template <typename Work>
-double elapsed(Work work) {
-    auto start = std::chrono::steady_clock::now();
-    work();
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+template <class Rates>
+state<3> sample_entrance(const Rates &rates, unsigned seed) {
+    num::rng random(seed);
+    state<3> x = oregonator_initial_state();
+    for (idx step = 0; step < reaction_steps; ++step) {
+        auto transitions = rates.transitions(x);
+        array<real> weights;
+        for (const auto &[next, rate] : transitions) {
+            weights.push_back(rate);
+        }
+        x = transitions[num::sample_categorical(weights, random)].first;
+    }
+    return x;
+}
+
+array<idx> entrance_population(const subnetwork<state<3>> &D, view<const state<3>> ensemble,
+                               idx population) {
+    array<idx> count(D.size(), 0);
+    for (idx walker = 0; walker < population; ++walker) {
+        const state<3> &x = ensemble[walker % ensemble.size()];
+        ++count[*D.find(x)];
+    }
+    return count;
+}
+
+num::vec<real> boundary_row(const num::lu_result<real> &LU, view<const real> w, idx i) {
+    num::vec<real> e(LU.size(), 0.0);
+    e[i] = 1.0;
+    return last_interior_law(num::solve(num::transpose(LU), e).span(), w);
+}
+
+array<idx> standard_subsweep(const num::lu_result<real> &LU, view<const real> w,
+                             view<const idx> entrance, num::rng &random) {
+    array<idx> occupied;
+    for (idx i = 0; i < entrance.size(); ++i) {
+        if (entrance[i] > 0) {
+            occupied.push_back(i);
+        }
+    }
+    num::mat<real> E(LU.size(), occupied.size(), 0.0);
+    for (idx k = 0; k < occupied.size(); ++k) {
+        E(occupied[k], k) = 1.0;
+    }
+    num::mat<real> Z_rows = num::solve(num::transpose(LU), E);
+
+    array<idx> last_interior(LU.size(), 0);
+    for (idx k = 0; k < occupied.size(); ++k) {
+        num::vec<real> Z_row(LU.size(), 0.0);
+        for (idx j = 0; j < LU.size(); ++j) {
+            Z_row[j] = Z_rows(j, k);
+        }
+        auto count =
+            sample_last_interior_counts(last_interior_law(Z_row, w), entrance[occupied[k]], random);
+        for (idx j = 0; j < last_interior.size(); ++j) {
+            last_interior[j] += count[j];
+        }
+    }
+    return last_interior;
+}
+
+num::vec<real> exact_population_law(const num::lu_result<real> &LU, view<const real> w,
+                                    view<const idx> entrance, idx population) {
+    num::vec<real> law(LU.size(), 0.0);
+    for (idx i = 0; i < entrance.size(); ++i) {
+        if (entrance[i] == 0) {
+            continue;
+        }
+        num::vec<real> row = boundary_row(LU, w, i);
+        for (idx j = 0; j < law.size(); ++j) {
+            law[j] += static_cast<real>(entrance[i]) * row[j] / population;
+        }
+    }
+    return law;
+}
+
+real total_variation(view<const idx> count, view<const real> law, idx population) {
+    real error = 0.0;
+    for (idx j = 0; j < count.size(); ++j) {
+        error += std::abs(static_cast<real>(count[j]) / population - law[j]);
+    }
+    return 0.5 * error;
 }
 
 } // namespace
 
-int main(int argc, char **argv) {
-    idx draws = argc > 1 ? std::stoul(argv[1]) : 100000;
-    std::cout << "states,draws,solve_individual,factor_individual,solve_population,"
-                 "factor_population\n";
-    for (idx n : {idx{32}, idx{64}, idx{128}, idx{256}, idx{512}}) {
-        num::spmat R = rate_matrix(n);
-        num::vec<real> w = exit_rates(R);
-        auto LU = num::lu(R, num::no_pivot);
-        idx entrance = n / 2;
-
-        num::vec<real> e_i(n, 0.0);
-        e_i[entrance] = 1.0;
-        num::rng solve_individual_random(3), factor_individual_random(3),
-            solve_population_random(3), factor_population_random(3);
-        idx checksum = 0;
-
-        double solve_individual_time = elapsed([&] {
-            num::vec<real> Z_i = num::solve(num::transpose(LU), e_i);
-            num::vec<real> p = last_interior_law(Z_i.span(), w.span());
-            num::categorical_sampler sample(p.span());
-            for (idx draw = 0; draw < draws; ++draw) {
-                checksum += sample(solve_individual_random);
-            }
-        });
-
-        double factor_individual_time = elapsed([&] {
-            factor_sampler sampler(LU, w.span());
-            for (idx draw = 0; draw < draws; ++draw) {
-                checksum += sampler.sample_last_interior(entrance, factor_individual_random);
-            }
-        });
-
-        double solve_population_time = elapsed([&] {
-            num::vec<real> Z_i = num::solve(num::transpose(LU), e_i);
-            num::vec<real> p = last_interior_law(Z_i.span(), w.span());
-            array<idx> count =
-                sample_last_interior_counts(p.span(), draws, solve_population_random);
-            for (idx j = 0; j < n; ++j) {
-                checksum += j * count[j];
-            }
-        });
-
-        double factor_population_time = elapsed([&] {
-            factor_sampler sampler(LU, w.span());
-            array<idx> count =
-                sampler.sample_last_interior_counts(entrance, draws, factor_population_random);
-            for (idx j = 0; j < n; ++j) {
-                checksum += j * count[j];
-            }
-        });
-
-        std::cout << n << ',' << draws << ',' << std::setprecision(10) << solve_individual_time
-                  << ',' << factor_individual_time << ',' << solve_population_time << ','
-                  << factor_population_time << '\n';
-        if (checksum == 0) {
-            return 1;
-        }
+int main() {
+    auto rates = oregonator();
+    array<state<3>> ensemble;
+    for (idx walker = 0; walker < 256; ++walker) {
+        ensemble.push_back(sample_entrance(rates, 1000 + static_cast<unsigned>(walker)));
     }
 
-    idx n = argc > 2 ? std::stoul(argv[2]) : 256;
-    num::spmat R = rate_matrix(n);
-    num::vec<real> w = exit_rates(R);
-    auto LU = num::lu(R, num::no_pivot);
-    std::cout << "\nentrances,states,draws,solve_individual,factor_individual\n";
-    array<idx> entrance_counts{idx{1}, idx{4}, idx{16}, idx{64}};
-    if (n > 64) {
-        entrance_counts.push_back(n);
-    }
-    for (idx entrances : entrance_counts) {
-        array<idx> entrance(entrances);
-        for (idx b = 0; b < entrances; ++b) {
-            entrance[b] = b * n / entrances;
-        }
+    array<state<3>> distinct = ensemble;
+    std::ranges::sort(distinct);
+    distinct.erase(std::unique(distinct.begin(), distinct.end()), distinct.end());
 
-        num::rng solve_random(5), factor_random(5);
-        idx checksum = 0;
-        double solve_time = elapsed([&] {
-            array<num::categorical_sampler> laws;
-            laws.reserve(entrances);
-            for (idx i : entrance) {
+    // The next shared subnetwork contains every observed entrance and one reaction layer.
+    auto states = enumerate_states(rates, distinct, 1);
+    auto D = make_subnetwork(rates, states);
+    auto LU = num::lu(D.matrix(), num::no_pivot);
+    num::vec<real> w = D.exit_rates();
 
-                num::vec<real> e_i(n, 0.0);
-                e_i[i] = 1.0;
-                num::vec<real> Z_i = num::solve(num::transpose(LU), e_i);
-                num::vec<real> p = last_interior_law(Z_i.span(), w.span());
-                laws.emplace_back(p.span());
-            }
-            for (idx draw = 0; draw < draws; ++draw) {
-                checksum += laws[draw % entrances](solve_random);
-            }
+    real construction_seconds = median_seconds([&](idx) {
+        auto fresh = make_subnetwork(rates, states);
+        (void)fresh;
+    });
+    real factorization_seconds = median_seconds([&](idx) {
+        auto fresh = num::lu(D.matrix(), num::no_pivot);
+        (void)fresh;
+    });
+
+    array<real> trajectory_values, entrance_values, standard_seconds, factor_seconds;
+    array<real> standard_complete_seconds, factor_complete_seconds;
+    array<idx> last_count;
+    for (idx trajectories : {idx{4}, idx{8}, idx{16}, idx{32}, idx{64}, idx{128}, idx{256}}) {
+        view<const state<3>> current(ensemble.data(), trajectories);
+        array<idx> entrance = entrance_population(D, current, reference_population);
+        idx occupied = static_cast<idx>(
+            std::count_if(entrance.begin(), entrance.end(), [](idx count) { return count > 0; }));
+
+        real standard = median_seconds([&](idx repeat) {
+            num::rng random(200 + static_cast<unsigned>(repeat));
+            last_count = standard_subsweep(LU, w, entrance, random);
+        });
+        real factor = median_seconds([&](idx repeat) {
+            num::rng random(200 + static_cast<unsigned>(repeat));
+            factor_sampler sampler(LU, w);
+            last_count = sampler.sample_last_interior_counts(entrance, random);
         });
 
-        double factor_time = elapsed([&] {
-            factor_sampler sampler(LU, w.span());
-            for (idx draw = 0; draw < draws; ++draw) {
-                checksum += sampler.sample_last_interior(entrance[draw % entrances], factor_random);
-            }
-        });
-
-        std::cout << entrances << ',' << n << ',' << draws << ',' << std::setprecision(10)
-                  << solve_time << ',' << factor_time << '\n';
-        if (checksum == 0) {
-            return 1;
-        }
+        trajectory_values.push_back(static_cast<real>(trajectories));
+        entrance_values.push_back(static_cast<real>(occupied));
+        standard_seconds.push_back(standard);
+        factor_seconds.push_back(factor);
+        standard_complete_seconds.push_back(construction_seconds + factorization_seconds +
+                                            standard);
+        factor_complete_seconds.push_back(construction_seconds + factorization_seconds + factor);
+        std::cout << trajectories << " trajectories, " << occupied << " entrances: standard "
+                  << standard << " s, LU " << factor << " s\n";
     }
 
-    n = 9;
-    R = rate_matrix(n);
-    w = exit_rates(R);
-    LU = num::lu(R, num::no_pivot);
-    idx entrance = n / 2;
-    num::vec<real> e_i(n, 0.0);
-    e_i[entrance] = 1.0;
-    num::vec<real> Z_i = num::solve(num::transpose(LU), e_i);
-    num::vec<real> Z2_i = num::solve(num::transpose(LU), Z_i);
+    array<idx> entrance = entrance_population(D, ensemble, reference_population);
+    num::vec<real> reference = exact_population_law(LU, w, entrance, reference_population);
+    factor_sampler sampler(LU, w);
+    num::rng random(500);
+    real error = total_variation(sampler.sample_last_interior_counts(entrance, random), reference,
+                                 reference_population);
 
-    num::vec<real> first_time(n, 0.0);
-    num::mat<real> second_time(n, n, 0.0);
-    for (idx l = entrance; l < n; ++l) {
-        first_time[l] = u_chain_duration_contribution(LU, entrance, l);
-        for (idx j = 0; j <= l; ++j) {
-            second_time(l, j) = l_chain_duration_contribution(LU, l, j);
-        }
-    }
+    std::cout << D.size() << " states, " << distinct.size() << " distinct entrances\n"
+              << "subnetwork construction: " << construction_seconds << " s\n"
+              << "LU factorization: " << factorization_seconds << " s\n"
+              << "LU subsweep total-variation error: " << error << '\n'
+              << "post-factor speedup at " << entrance_values.back()
+              << " entrances: " << standard_seconds.back() / factor_seconds.back() << "x\n"
+              << "complete speedup at " << entrance_values.back()
+              << " entrances: " << standard_complete_seconds.back() / factor_complete_seconds.back()
+              << "x\n";
 
-    factor_sampler time_sampler(LU, w);
-    num::rng time_random(17);
-    array<idx> time_count(n, 0);
-    num::vec<real> time_sum(n, 0.0), time_square_sum(n, 0.0);
-    for (idx draw = 0; draw < draws; ++draw) {
-        idx l = time_sampler.sample_u_chain_exit(entrance, time_random);
-        idx j = time_sampler.sample_l_chain_exit(l, time_random);
-        real value = first_time[l] + second_time(l, j);
-        ++time_count[j];
-        time_sum[j] += value;
-        time_square_sum[j] += value * value;
-    }
+    num::plt::subplot(1, 3);
+    num::plt::subplot_spacing(0.12);
+    num::plt::figure(1680, 480, 18);
+    num::plt::plot(trajectory_values, entrance_values, "Oregonator ensemble",
+                   "linespoints lw 3 pt 7 ps 1.1 lc rgb '#2a9d8f'");
+    num::plt::panel_label("(a)");
+    num::plt::xlabel("Trajectories");
+    num::plt::ylabel("Distinct entrance states");
+    num::plt::xlim(0.0, 270.0);
+    num::plt::ylim(0.0, 150.0);
+    num::plt::legend("top left", 14);
+    num::plt::next();
 
-    std::cout << "\nlast_state,samples,two_solve_mean,factor_sample_mean,standard_error\n";
-    for (idx j = 0; j < n; ++j) {
-        real exact = conditional_expected_sweep_duration(Z_i, Z2_i, j);
-        real empirical = time_sum[j] / static_cast<real>(time_count[j]);
-        real variance = std::max(real{0.0}, time_square_sum[j] / static_cast<real>(time_count[j]) -
-                                                empirical * empirical);
-        real standard_error = std::sqrt(variance / static_cast<real>(time_count[j]));
-        std::cout << j << ',' << time_count[j] << ',' << std::setprecision(10) << exact << ','
-                  << empirical << ',' << standard_error << '\n';
-    }
+    num::plt::plot(entrance_values, standard_seconds, "Standard subsweep",
+                   "linespoints lw 3 pt 7 ps 1.1 lc rgb '#355f8a'");
+    num::plt::plot(entrance_values, factor_seconds, "LU subsweep",
+                   "linespoints lw 3 pt 5 ps 1.2 lc rgb '#d45d3f'");
+    num::plt::panel_label("(b)");
+    num::plt::xlabel("Distinct entrance states");
+    num::plt::ylabel("Time for 10^6 trajectories (s)");
+    num::plt::xlim(0.0, 145.0);
+    num::plt::ylim(0.0, 0.0065);
+    num::plt::legend("top left", 14);
+    num::plt::next();
+
+    num::plt::plot(entrance_values, standard_complete_seconds, "Standard subsweep",
+                   "linespoints lw 3 pt 7 ps 1.1 lc rgb '#355f8a'");
+    num::plt::plot(entrance_values, factor_complete_seconds, "LU subsweep",
+                   "linespoints lw 3 pt 5 ps 1.2 lc rgb '#d45d3f'");
+    num::plt::panel_label("(c)");
+    num::plt::xlabel("Distinct entrance states");
+    num::plt::ylabel("Subnetwork + factor + sample (s)");
+    num::plt::xlim(0.0, 145.0);
+    num::plt::legend("top left", 14);
+    num::plt::savefig("factor_population_scaling.png");
 }
