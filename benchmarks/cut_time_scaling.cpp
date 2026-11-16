@@ -13,7 +13,7 @@ namespace {
 
 const array<idx> sizes{512,  729,  1000, 1331, 1728, 2197, 2744,
                        3375, 4000, 5000, 6000, 7500, 9000, 10000};
-const array<idx> dense_sizes{512, 1000, 1728};
+const array<idx> dense_sizes{512, 729, 1000, 1331, 1728, 2197, 2744};
 constexpr idx probes = 80;
 constexpr idx lanczos_steps = 32;
 constexpr real lanczos_tolerance = 1e-2;

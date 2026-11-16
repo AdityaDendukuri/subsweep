@@ -2,7 +2,7 @@
 #include "paper_figs/common/models.hpp"
 #include <algorithm>
 #include <chrono>
-#include <limits>
+#include <cmath>
 #include <subsweep.hpp>
 
 using namespace subsweep;
@@ -10,85 +10,77 @@ using namespace subsweep::examples;
 
 namespace {
 
-constexpr idx sweeps = 1000;
-constexpr unsigned seed = 42;
-
-template <typename ComputeZ>
-std::pair<double, idx> run(const reaction_network<3, level_function<3>> &rates, idx capacity,
-                           ComputeZ compute_Z) {
-    sweep_settings settings{.capacity = capacity,
-                            .depth = 1,
-                            .negligible_rate = 1e-6,
-                            .shed_by_level = true,
-                            .seed = seed,
-                            .sweep_limit = sweeps};
-    idx reused = 0;
-    auto counted = [&](const auto &D, auto previous) {
-        auto Z = compute_Z(D, previous);
-        if constexpr (requires { Z.reused(); }) {
-            if (Z.reused()) {
-                ++reused;
-            }
-        }
-        return Z;
-    };
-    auto start = std::chrono::steady_clock::now();
-    auto trajectories =
-        sweep_walkers(rates, oregonator_initial, 1, std::numeric_limits<real>::infinity(),
-                      capacity_selection<state<3>>(rates, settings), counted, settings.sweep_limit,
-                      settings.seed)
-            .trajectories;
-    double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    if (trajectories.front().states.size() < sweeps + 1) {
-        throw std::runtime_error("the walker did not complete every sweep");
+template <class Function>
+real median_seconds(Function &&function) {
+    array<real> seconds;
+    for (idx repeat = 0; repeat < 3; ++repeat) {
+        auto start = std::chrono::steady_clock::now();
+        function();
+        seconds.push_back(
+            std::chrono::duration<real>(std::chrono::steady_clock::now() - start).count());
     }
-    return {wall, reused};
+    std::ranges::sort(seconds);
+    return seconds[1];
 }
 
-template <typename ComputeZ>
-std::pair<double, idx> median(const reaction_network<3, level_function<3>> &rates, idx capacity,
-                              ComputeZ compute_Z) {
-    std::array<std::pair<double, idx>, 3> runs;
-    for (auto &m : runs) {
-        m = run(rates, capacity, compute_Z);
+real slope(const array<real> &states, const array<real> &seconds) {
+    idx first = states.size() / 2;
+    real mean_x = 0.0, mean_y = 0.0;
+    for (idx i = first; i < states.size(); ++i) {
+        mean_x += std::log(states[i]);
+        mean_y += std::log(seconds[i]);
     }
-    std::sort(runs.begin(), runs.end());
-    return runs[1];
+    mean_x /= states.size() - first;
+    mean_y /= states.size() - first;
+    real covariance = 0.0, variance = 0.0;
+    for (idx i = first; i < states.size(); ++i) {
+        real x = std::log(states[i]) - mean_x;
+        covariance += x * (std::log(seconds[i]) - mean_y);
+        variance += x * x;
+    }
+    return covariance / variance;
+}
+
+array<state<3>> select_states(const decltype(oregonator()) &rates, idx capacity) {
+    array<state<3>> result;
+    grow(rates, result, {{oregonator_initial, 1.0}}, 100, capacity, 0.0);
+    if (result.size() < capacity)
+        throw std::runtime_error("Oregonator enumeration did not reach the requested capacity");
+    result.resize(capacity);
+    return result;
 }
 
 } // namespace
 
 int main() {
     auto rates = oregonator();
-    array<idx> capacities{60, 120, 240, 360, 480, 600};
-    std::array<array<real>, 3> wall;
-    std::array<array<idx>, 3> reused_factors;
+    const array<idx> capacities{100, 150, 220, 320, 460, 650, 900, 1200, 1600, 2200, 3000, 4000};
+    array<real> states, dense_seconds, block_seconds;
+    real checksum = 0.0;
 
-    auto dense = [](const auto &D, auto previous) {
-        return num::lu(D.matrix(), num::no_pivot, previous, D.changed());
-    };
-    auto block = [](const auto &D, auto previous) {
-        return num::lu(D.matrix(), num::blocks(D.levels()), previous, D.changed());
-    };
-    auto sparse = [](const auto &D, auto) { return num::lu(D.matrix(), num::sparse); };
-
-    const char *name[] = {"dense", "block", "sparse"};
     for (idx capacity : capacities) {
-        const std::pair<double, idx> m[] = {median(rates, capacity, dense),
-                                            median(rates, capacity, block),
-                                            median(rates, capacity, sparse)};
-        for (idx r = 0; r < 3; ++r) {
-            auto [seconds, reused] = m[r];
-            wall[r].push_back(seconds);
-            reused_factors[r].push_back(reused);
-        }
+        auto D = make_subnetwork(rates, select_states(rates, capacity));
+        num::vec<real> entrance(D.size(), 0.0), ones(D.size(), 1.0);
+        entrance[*D.find(oregonator_initial)] = 1.0;
+
+        dense_seconds.push_back(median_seconds([&] {
+            auto factor = num::lu(D.matrix(), num::no_pivot);
+            checksum += num::solve(num::transpose(factor), entrance)[0];
+            checksum += num::solve(factor, ones)[0];
+        }));
+        block_seconds.push_back(median_seconds([&] {
+            auto factor = num::lu(D.matrix(), num::blocks(D.levels()));
+            checksum += num::solve(num::transpose(factor), entrance)[0];
+            checksum += num::solve(factor, ones)[0];
+        }));
+        states.push_back(static_cast<real>(D.size()));
     }
 
-    num::io::json data;
-    data["capacity"] = capacities;
-    for (idx r = 0; r < 3; ++r) {
-        data[name[r]]["seconds"] = wall[r];
-        data[name[r]]["reused_factors"] = reused_factors[r];
-    }
-    num::io::write_json(data, "regime_scaling.json");
+    num::io::write_json({{"states", states},
+                         {"dense_seconds", dense_seconds},
+                         {"block_seconds", block_seconds},
+                         {"dense_slope", slope(states, dense_seconds)},
+                         {"block_slope", slope(states, block_seconds)}},
+                        "regime_scaling.json");
+    return checksum == -1.0;
 }

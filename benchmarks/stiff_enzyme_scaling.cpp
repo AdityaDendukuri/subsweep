@@ -2,6 +2,7 @@
 #include "paper_figs/common/models.hpp"
 #include <chrono>
 #include <cmath>
+#include <numerics.hpp>
 #include <subsweep.hpp>
 
 using namespace subsweep;
@@ -46,6 +47,49 @@ struct estimate {
     real mean_product;
     real standard_error;
 };
+
+array<enzyme_state> reachable_states() {
+    array<enzyme_state> states;
+    for (int complex = 0; complex <= enzyme_total; ++complex)
+        for (int product = 0; product <= substrate_total - complex; ++product)
+            states.push_back(
+                {substrate_total - complex - product, enzyme_total - complex, complex, product});
+    return states;
+}
+
+estimate run_fsp(const reaction_network<4> &rates) {
+    auto start = std::chrono::steady_clock::now();
+    auto states = reachable_states();
+    unordered_map<enzyme_state, idx> row;
+    for (idx i = 0; i < states.size(); ++i)
+        row.emplace(states[i], i);
+
+    array<idx> rows, columns;
+    array<real> values;
+    for (idx i = 0; i < states.size(); ++i) {
+        real total = 0.0;
+        for (const auto &[destination, rate] : rates.transitions(states[i])) {
+            rows.push_back(row.at(destination));
+            columns.push_back(i);
+            values.push_back(rate);
+            total += rate;
+        }
+        rows.push_back(i);
+        columns.push_back(i);
+        values.push_back(-total);
+    }
+
+    num::spmat Q = num::spmat::from_triplets(states.size(), states.size(), rows, columns, values);
+    num::vec<real> p(states.size(), 0.0);
+    p[row.at(enzyme_state{substrate_total, enzyme_total, 0, 0})] = 1.0;
+    p = num::restarted_expv(final_time, Q, p, {.krylov_dimension = 30, .tolerance = 1e-8});
+    num::clip_and_normalize_nonnegative(p);
+    real mean = 0.0;
+    for (idx i = 0; i < states.size(); ++i)
+        mean += states[i][3] * p[i];
+    real seconds = std::chrono::duration<real>(std::chrono::steady_clock::now() - start).count();
+    return {seconds, mean, 0.0};
+}
 
 template <typename Sample>
 estimate
@@ -166,15 +210,19 @@ estimate run_subsweep(const reaction_network<4> &rates) {
 
 int main() {
     const array<real> scales{0.2, 1.0, 5.0, 25.0, 125.0, 625.0, 2500.0};
-    array<real> ssa_seconds, sweep_seconds, ssa_mean, sweep_mean, ssa_error, sweep_error;
+    array<real> ssa_seconds, fsp_seconds, sweep_seconds;
+    array<real> ssa_mean, fsp_mean, sweep_mean, ssa_error, sweep_error;
 
     for (real scale : scales) {
         auto rates = michaelis_menten(scale);
         estimate ssa = run_ssa(rates);
+        estimate fsp = run_fsp(rates);
         estimate sweep = run_subsweep(rates);
         ssa_seconds.push_back(ssa.seconds);
+        fsp_seconds.push_back(fsp.seconds);
         sweep_seconds.push_back(sweep.seconds);
         ssa_mean.push_back(ssa.mean_product);
+        fsp_mean.push_back(fsp.mean_product);
         sweep_mean.push_back(sweep.mean_product);
         ssa_error.push_back(ssa.standard_error);
         sweep_error.push_back(sweep.standard_error);
@@ -182,8 +230,10 @@ int main() {
 
     num::io::write_json({{"rate_multiplier", scales},
                          {"ssa_seconds", ssa_seconds},
+                         {"fsp_seconds", fsp_seconds},
                          {"subsweep_seconds", sweep_seconds},
                          {"ssa_mean", ssa_mean},
+                         {"fsp_mean", fsp_mean},
                          {"subsweep_mean", sweep_mean},
                          {"ssa_standard_error", ssa_error},
                          {"subsweep_standard_error", sweep_error}},

@@ -27,6 +27,28 @@ struct result {
     real mean_product;
 };
 
+real ssa_seconds(const reaction_network<4> &rates, int substrate_total) {
+    auto start = std::chrono::steady_clock::now();
+    for (idx trajectory = 0; trajectory < 1000; ++trajectory) {
+        num::rng random(83 + static_cast<unsigned>(trajectory));
+        state<4> x{substrate_total, enzyme_total, 0, 0};
+        real time = 0.0;
+        while (time < final_time && x[3] < substrate_total) {
+            auto transitions = rates.transitions(x);
+            array<real> weights;
+            real total = 0.0;
+            for (const auto &[destination, rate] : transitions) {
+                weights.push_back(rate);
+                total += rate;
+            }
+            time += std::exponential_distribution<real>(total)(random);
+            if (time < final_time)
+                x = transitions[num::sample_categorical(weights, random)].first;
+        }
+    }
+    return std::chrono::duration<real>(std::chrono::steady_clock::now() - start).count();
+}
+
 result full_fsp(const reaction_network<4> &rates, int substrate_total) {
     auto start = std::chrono::steady_clock::now();
     auto states = reachable_states(substrate_total);
@@ -88,13 +110,14 @@ int main() {
     auto rates = michaelis_menten();
     num::io::json data;
     for (int total : {50, 100, 200, 400, 800, 1600, 3200, 6400}) {
+        data["ssa_seconds"].push_back(ssa_seconds(rates, total));
         result fsp = full_fsp(rates, total);
         result sweep = subsweep_density(rates, total);
         data["population"].push_back(total);
         data["fsp_seconds"].push_back(fsp.seconds);
         data["subsweep_seconds"].push_back(sweep.seconds);
-        data["relative_error"].push_back(
-            std::abs(sweep.mean_product - fsp.mean_product) / fsp.mean_product);
+        data["relative_error"].push_back(std::abs(sweep.mean_product - fsp.mean_product) /
+                                         fsp.mean_product);
     }
     num::io::write_json(data, "michaelis_menten_population_scaling.json");
 }

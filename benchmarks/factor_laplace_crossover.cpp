@@ -14,8 +14,8 @@ using namespace subsweep::examples;
 namespace {
 
 constexpr idx path_count = 50000;
-constexpr idx error_repeats = 50;
-constexpr idx timing_repeats = 21;
+constexpr idx error_repeats = 20;
+constexpr idx timing_repeats = 7;
 constexpr real shift_value = 10000.0;
 
 template <class Function>
@@ -140,10 +140,11 @@ int main() {
     array<real> relative_error_ci;
     real checksum = 0.0;
 
-    array<idx> ensemble_sizes{4};
+    array<idx> ensemble_sizes;
     for (idx count = 32; count < ensemble.size(); count += 32)
         ensemble_sizes.push_back(count);
-    ensemble_sizes.push_back(ensemble.size());
+    if (ensemble.size() - ensemble_sizes.back() >= 16)
+        ensemble_sizes.push_back(ensemble.size());
 
     for (idx trajectory_count : ensemble_sizes) {
         view<const state<3>> trajectories(ensemble.data(), trajectory_count);
@@ -214,7 +215,7 @@ int main() {
                 estimate += ps(path) / p0(path);
             }
             estimate /= static_cast<real>(path_count);
-            errors.push_back(100.0 * std::abs(estimate - exact) / std::abs(exact));
+            errors.push_back(std::abs(estimate - exact) / std::abs(exact));
         }
         real mean_error = 0.0;
         for (real error : errors)

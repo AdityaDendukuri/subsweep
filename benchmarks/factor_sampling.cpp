@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <omp.h>
 #include <subsweep.hpp>
 
@@ -16,9 +17,9 @@ constexpr idx reaction_steps = 20;
 constexpr idx maximum_trajectories = 1024;
 
 template <class Function>
-real median_seconds(Function &&function) {
+real median_seconds(Function &&function, idx repeats = 11) {
     array<real> seconds;
-    for (idx repeat = 0; repeat < 11; ++repeat) {
+    for (idx repeat = 0; repeat < repeats; ++repeat) {
         auto start = std::chrono::steady_clock::now();
         function(repeat);
         seconds.push_back(
@@ -177,6 +178,35 @@ int main() {
     if (error > 0.01)
         throw std::runtime_error("LU sampling failed its distribution check");
 
+    omp_set_dynamic(0);
+    const int maximum_threads = omp_get_max_threads();
+    omp_set_num_threads(1);
+    array<real> walker_values, shared_per_walker;
+    sweep_settings end_to_end{.capacity = 120,
+                              .depth = 2,
+                              .negligible_rate = 1e-6,
+                              .regime = regime::block,
+                              .sampling = boundary_sampling::lu,
+                              .seed = 900,
+                              .sweep_limit = 12};
+    for (idx walkers : {idx{1}, idx{2}, idx{4}, idx{8}, idx{16}, idx{32}, idx{64}}) {
+        real shared = median_seconds(
+            [&](idx repeat) {
+                auto settings = end_to_end;
+                settings.seed += static_cast<unsigned>(repeat * walkers);
+                auto result = subsweep_walkers(rates, oregonator_initial_state(), walkers,
+                                               std::numeric_limits<real>::infinity(), settings);
+                idx completed = 0;
+                for (const auto &trajectory : result.trajectories)
+                    completed += trajectory.sweeps();
+                last_count.assign(1, completed);
+            },
+            3);
+
+        walker_values.push_back(static_cast<real>(walkers));
+        shared_per_walker.push_back(shared / static_cast<real>(walkers));
+    }
+
     array<idx> occupied;
     for (idx i = 0; i < entrance.size(); ++i)
         if (entrance[i] > 0)
@@ -185,8 +215,6 @@ int main() {
     for (idx k = 0; k < occupied.size(); ++k)
         E(occupied[k], k) = 1.0;
 
-    omp_set_dynamic(0);
-    const int maximum_threads = omp_get_max_threads();
     array<real> thread_values, factor_speedup, solve_speedup;
     array<real> parallel_factor_seconds, parallel_solve_seconds;
     for (int threads = 1; threads <= maximum_threads; threads *= 2) {
@@ -213,6 +241,8 @@ int main() {
                          {"lu_complete_seconds", factor_complete_seconds},
                          {"threads", thread_values},
                          {"factor_speedup", factor_speedup},
-                         {"solve_speedup", solve_speedup}},
+                         {"solve_speedup", solve_speedup},
+                         {"walkers", walker_values},
+                         {"shared_end_to_end_seconds_per_walker", shared_per_walker}},
                         "factor_sampling.json");
 }
