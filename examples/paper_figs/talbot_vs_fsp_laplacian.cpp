@@ -13,7 +13,7 @@ num::vec<real> reference(const num::mat<real> &Q, const num::vec<real> &p0, doub
 num::vec<real> talbot(const num::hessenberg_resolvent &solver, const num::vec<real> &p0, double t,
                       num::idx nodes) {
     num::array<num::cplx> density(solver.size(), num::cplx(0.0, 0.0));
-    for (const auto &[shift, weight] : num::talbot_contour(t, nodes)) {
+    for (const auto &[shift, weight] : num::real_talbot_contour(t, nodes)) {
         auto solution = num::solve(num::shift(solver, shift), p0);
         for (num::idx i = 0; i < density.size(); ++i) {
             density[i] += weight * solution[i];

@@ -14,7 +14,7 @@ int main() {
     transforms.push_back({num::spmat::from_triplets(1, 1, row, column, value)});
 
     constexpr real time = 0.7;
-    const auto nodes = num::talbot_contour(time, 24);
+    const auto nodes = num::real_talbot_contour(time, 24);
     array<num::vec<real>> p = inverse_laplace(transforms, 0, nodes);
     check::close(p[0][0], std::exp(-2.0 * time),
                  "Laplace reconstruction: one-state survival probability", 1e-10);

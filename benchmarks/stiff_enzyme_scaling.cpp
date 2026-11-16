@@ -1,8 +1,7 @@
+#include "io/json.hpp"
 #include "paper_figs/common/models.hpp"
-#include "plot/plot.hpp"
 #include <chrono>
 #include <cmath>
-#include <iostream>
 #include <subsweep.hpp>
 
 using namespace subsweep;
@@ -163,18 +162,6 @@ estimate run_subsweep(const reaction_network<4> &rates) {
         start);
 }
 
-num::series uncertainty_band(const array<real> &x, const array<real> &mean,
-                             const array<real> &standard_error) {
-    num::series band;
-    for (idx i = 0; i < x.size(); ++i) {
-        band.emplace_back(x[i], mean[i] + 2.0 * standard_error[i]);
-    }
-    for (idx i = x.size(); i-- > 0;) {
-        band.emplace_back(x[i], mean[i] - 2.0 * standard_error[i]);
-    }
-    return band;
-}
-
 } // namespace
 
 int main() {
@@ -191,33 +178,14 @@ int main() {
         sweep_mean.push_back(sweep.mean_product);
         ssa_error.push_back(ssa.standard_error);
         sweep_error.push_back(sweep.standard_error);
-        std::cout << scale << ": SSA " << ssa.seconds << " s, subsweep " << sweep.seconds
-                  << " s, speedup " << ssa.seconds / sweep.seconds << "x\n";
     }
 
-    num::plt::subplot(1, 2);
-    num::plt::subplot_spacing(0.14);
-    num::plt::figure(1120, 460, 18);
-    num::plt::plot(scales, ssa_seconds, "SSA", "linespoints lw 3 pt 7 ps 1.1 lc rgb '#6c757d'");
-    num::plt::plot(scales, sweep_seconds, "Subsweep",
-                   "linespoints lw 3 pt 5 ps 1.2 lc rgb '#355f8a'");
-    num::plt::title("(e)");
-    num::plt::xlabel("Binding and unbinding rate multiplier");
-    num::plt::ylabel("Wall time (s)");
-    num::plt::loglog();
-    num::plt::legend("top left", 14);
-    num::plt::next();
-
-    num::plt::plot(uncertainty_band(scales, ssa_mean, ssa_error), std::string{},
-                   "filledcurves closed fs transparent solid 0.14 noborder lc rgb '#6c757d'");
-    num::plt::plot(uncertainty_band(scales, sweep_mean, sweep_error), std::string{},
-                   "filledcurves closed fs transparent solid 0.14 noborder lc rgb '#355f8a'");
-    num::plt::plot(scales, ssa_mean, "SSA", "linespoints lw 2 pt 7 lc rgb '#6c757d'");
-    num::plt::plot(scales, sweep_mean, "Subsweep", "linespoints lw 2 pt 5 lc rgb '#355f8a'");
-    num::plt::title("(f)");
-    num::plt::xlabel("Binding and unbinding rate multiplier");
-    num::plt::ylabel("Mean product count at t = 10");
-    num::plt::semilogx();
-    num::plt::legend("bottom right", 14);
-    num::plt::savefig("michaelis_menten_scaling.png");
+    num::io::write_json({{"rate_multiplier", scales},
+                         {"ssa_seconds", ssa_seconds},
+                         {"subsweep_seconds", sweep_seconds},
+                         {"ssa_mean", ssa_mean},
+                         {"subsweep_mean", sweep_mean},
+                         {"ssa_standard_error", ssa_error},
+                         {"subsweep_standard_error", sweep_error}},
+                        "michaelis_menten_rate_scaling.json");
 }

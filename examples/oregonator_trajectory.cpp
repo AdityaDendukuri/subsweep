@@ -1,6 +1,6 @@
 // one walker Oregonator trajectory, written as an explicit sweep loop
 #include "common/oregonator.hpp"
-#include "plot/plot.hpp"
+#include <iostream>
 #include <subsweep.hpp>
 
 using namespace subsweep;
@@ -58,19 +58,6 @@ int main() {
         trajectory.push_back(current);
     }
 
-    num::plt::subplot(3, 1);
-    for (int species : {0, 1, 2}) {
-        array<real> population;
-        for (auto x : trajectory) {
-            population.push_back(static_cast<real>(x[species]));
-        }
-        num::plt::plot(times, population, "", "steps lw 1.2");
-        num::plt::ylabel(species == 0 ? "X" : species == 1 ? "Y" : "Z");
-        num::plt::xlim(0.0, final_time);
-        if (species < 2) {
-            num::plt::next();
-        }
-    }
-    num::plt::xlabel("time");
-    num::plt::savefig("oregonator_trajectory.png");
+    std::cout << trajectory.size() << " states, final state " << trajectory.back()[0] << ' '
+              << trajectory.back()[1] << ' ' << trajectory.back()[2] << '\n';
 }

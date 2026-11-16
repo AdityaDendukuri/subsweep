@@ -6,8 +6,8 @@
 #include "container/util/math.hpp"
 #include "io/json.hpp"
 #include "io/sparse_json.hpp"
+#include "linear/expv/expv.hpp"
 #include "paper_figs/common/laplacian_chain.hpp"
-#include "plot/plot.hpp"
 #include "structures/containers/indexed_priority_queue.hpp"
 #include <random>
 #include <string>
@@ -148,6 +148,74 @@ inline curves walker_committor_means(const laplacian_problem &problem, idx initi
     return reduce(per_sample, times.size());
 }
 
+inline curves conditional_mean_committor_means(const laplacian_problem &problem, idx initial,
+                                               const array<real> &times, idx samples, unsigned seed,
+                                               idx capacity, boundary_sampling sampling) {
+    laplacian_chain rates{problem.laplacian, problem.h};
+    array<curves> per_sample(samples);
+#pragma omp parallel for schedule(dynamic)
+    for (idx sample = 0; sample < samples; ++sample) {
+        auto select_D = [&](const array<std::pair<state<1>, real>> &entrances, const auto *,
+                            const auto *) {
+            array<state<1>> states;
+            idx entrance = static_cast<idx>(entrances.front().first[0]);
+            for (idx i : laplacian_neighborhood(problem, entrance, capacity))
+                states.push_back(state<1>{static_cast<int>(i)});
+            return states;
+        };
+        auto factorize = [](const subnetwork<state<1>> &D, auto) {
+            return num::lu(D.matrix(), num::no_pivot);
+        };
+        auto result = sweep_walkers(rates, state<1>{static_cast<int>(initial)}, 1, times.back(),
+                                    select_D, factorize, 1000000,
+                                    seed + static_cast<unsigned>(sample), false, sampling);
+        const auto &trajectory = result.trajectories.front();
+        idx state_index = 0;
+        for (real time : times) {
+            while (state_index + 1 < trajectory.times.size() &&
+                   trajectory.times[state_index + 1] <= time)
+                ++state_index;
+            idx state = static_cast<idx>(trajectory.states[state_index][0]);
+            for (idx j = 0; j < committor_count; ++j)
+                per_sample[sample][j].push_back(problem.committors[state][j]);
+        }
+    }
+    return reduce(per_sample, times.size());
+}
+
+inline num::spmat negative_laplacian(const laplacian_problem &problem) {
+    const num::spmat &L = problem.laplacian;
+    array<real> values(L.nnz());
+    array<idx> columns(L.col_idx(), L.col_idx() + L.nnz());
+    array<idx> rows(L.row_ptr(), L.row_ptr() + L.n_rows() + 1);
+    for (idx entry = 0; entry < L.nnz(); ++entry)
+        values[entry] = -L.values()[entry];
+    return num::spmat(L.n_rows(), L.n_cols(), std::move(values), std::move(columns),
+                      std::move(rows));
+}
+
+inline curves fsp_committor_means(const laplacian_problem &problem, idx initial,
+                                  const array<real> &times) {
+    num::spmat A = negative_laplacian(problem);
+    num::vec<real> weighted_density(A.n_rows(), 0.0);
+    weighted_density[initial] = 1.0 / problem.h[initial];
+    curves result;
+    real previous_time = 0.0;
+    for (real time : times) {
+        weighted_density = num::restarted_expv(
+            time - previous_time, A, weighted_density,
+            {.krylov_dimension = 50, .tolerance = 1e-6, .maximum_steps = 10000});
+        previous_time = time;
+        for (idx j = 0; j < committor_count; ++j) {
+            real mean = 0.0;
+            for (idx i = 0; i < A.n_rows(); ++i)
+                mean += problem.h[i] * weighted_density[i] * problem.committors[i][j];
+            result[j].push_back(mean);
+        }
+    }
+    return result;
+}
+
 inline curves population_committor_means(const laplacian_problem &problem, idx initial,
                                          const array<real> &times, int count,
                                          const sweep_settings &settings) {
@@ -160,7 +228,7 @@ inline curves population_committor_means(const laplacian_problem &problem, idx i
                                         std::move(initial_subnetwork), settings);
     curves result;
     for (real time : times) {
-        auto density = reconstruct_density(sequence, num::talbot_contour(time, 14));
+        auto density = reconstruct_density(sequence, num::real_talbot_contour(time, 14));
         for (idx j = 0; j < committor_count; ++j) {
             real mean = 0.0;
             for (idx k = 0; k < density.states.size(); ++k) {
@@ -170,38 +238,6 @@ inline curves population_committor_means(const laplacian_problem &problem, idx i
         }
     }
     return result;
-}
-
-inline void plot_curves(const array<real> &times, const curves &c, const std::string &style,
-                        bool label) {
-    array<real> log_times(times.size());
-    std::ranges::transform(times, log_times.begin(), [](real time) { return std::log10(time); });
-    for (idx j = 0; j < committor_count; ++j) {
-        num::plt::plot(log_times, c[j], label ? "C" + std::to_string(j + 1) : "",
-                       style + " lc " + std::to_string(j + 1));
-    }
-}
-
-inline void finish_panel(idx panel, idx panel_count, idx basin) {
-    std::string label = "(";
-    label.push_back(static_cast<char>('a' + panel));
-    label += ")";
-    num::plt::panel_label(label);
-    num::plt::title("Initial basin " + std::to_string(basin + 1));
-    num::plt::xlabel("log_{10}(time)");
-    if (panel == 0) {
-        num::plt::ylabel("Committor expectation");
-    }
-    num::plt::xlim(-12.0, -5.0);
-    num::plt::ylim(-0.02, 1.02);
-    num::plt::square();
-    if (panel == 0) {
-        num::plt::legend("top right", 13);
-        num::plt::legend_rows(1);
-    }
-    if (panel + 1 < panel_count) {
-        num::plt::next();
-    }
 }
 
 inline real maximum_discrepancy(const curves &a, const curves &b) {

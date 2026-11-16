@@ -1,12 +1,8 @@
-// Wall time of 1,000 walker Oregonator sweeps in the block regime, with and
-// without retaining the unchanged prefix of the block factorization.
+#include "io/json.hpp"
 #include "paper_figs/common/models.hpp"
 #include <algorithm>
 #include <chrono>
-#include <fstream>
-#include <iomanip>
-#include <iostream>
-#include <optional>
+#include <limits>
 #include <subsweep.hpp>
 
 using namespace subsweep;
@@ -14,127 +10,101 @@ using namespace subsweep::examples;
 
 namespace {
 
-constexpr idx sweeps = 1000;
-constexpr unsigned seed = 42;
-using clock_type = std::chrono::steady_clock;
+constexpr idx sweep_count = 1000;
+constexpr unsigned first_seed = 42;
+volatile real sink = 0.0;
 
-struct result {
-    double wall = 0.0;
-    double selection = 0.0;
-    double factor = 0.0;
-    double solves = 0.0;
-    double other = 0.0;
-    idx reused = 0;
-    idx fresh = 0;
-    double block_prefix = 0.0;
-    double state_prefix = 0.0;
+struct run_result {
+    real seconds;
+    real retained_prefix;
 };
 
-template <typename Work>
-double seconds(Work &&work) {
-    const auto start = clock_type::now();
-    work();
-    return std::chrono::duration<double>(clock_type::now() - start).count();
-}
-
-result run(idx capacity, bool reuse) {
+run_result run(idx capacity, bool reuse, unsigned seed) {
     auto rates = oregonator();
     sweep_settings settings{.capacity = capacity,
                             .depth = 1,
                             .negligible_rate = 1e-6,
                             .shed_by_level = true,
                             .seed = seed,
-                            .sweep_limit = sweeps};
-    auto select_D = capacity_selection<state<3>>(rates, settings);
-    subnetwork<state<3>> D;
-    std::optional<num::suffix_block_lu> Z;
-    num::vec<real> u;
-    state<3> current = oregonator_initial;
-    num::rng random(seed);
-    result measured;
-    const auto start = clock_type::now();
-
-    for (idx step = 0; step < sweeps; ++step) {
-        array<std::pair<state<3>, real>> entrance{{current, 1.0}};
-        measured.selection += seconds([&] {
-            const subnetwork<state<3>> *previous_D = D.size() ? &D : nullptr;
-            const num::vec<real> *previous_u = u.size() ? &u : nullptr;
-            update_subnetwork(D, select_D(entrance, previous_D, previous_u), rates);
-        });
-
-        measured.factor += seconds([&] {
-            const auto *previous = reuse && Z ? &*Z : nullptr;
-            Z = num::lu(D.matrix(), num::blocks(D.levels()), previous, D.changed());
-        });
-        if (Z->reused()) {
-            ++measured.reused;
-            measured.block_prefix +=
-                static_cast<double>(Z->reused_blocks) / static_cast<double>(Z->factor.blocks());
-            measured.state_prefix += static_cast<double>(Z->factor.offsets[Z->reused_blocks]) /
-                                     static_cast<double>(D.size());
-        } else {
-            ++measured.fresh;
+                            .sweep_limit = sweep_count};
+    real retained_prefix = 0.0;
+    idx reuse_count = 0;
+    auto block_factor = [&](const auto &D, auto previous) {
+        if (!reuse) {
+            previous = nullptr;
         }
+        auto factor = num::lu(D.matrix(), num::blocks(D.levels()), previous, D.changed());
+        if (factor.reused()) {
+            retained_prefix += static_cast<real>(factor.reused_blocks) / factor.factor.blocks();
+            ++reuse_count;
+        }
+        return factor;
+    };
 
-        num::mat<real> E(D.size(), 1, 0.0), U, V;
-        const idx i = *D.find(current);
-        E(i, 0) = 1.0;
-        measured.solves += seconds([&] {
-            U = num::solve(num::transpose(*Z), E);
-            V = num::solve(num::transpose(*Z), U);
-        });
+    const auto start = std::chrono::steady_clock::now();
+    auto result = sweep_walkers(rates, oregonator_initial, 1, std::numeric_limits<real>::infinity(),
+                                capacity_selection<state<3>>(rates, settings), block_factor,
+                                sweep_count, seed);
+    const real seconds =
+        std::chrono::duration<real>(std::chrono::steady_clock::now() - start).count();
 
-        measured.other += seconds([&] {
-            u = num::vec<real>(D.size(), 0.0);
-            for (idx j = 0; j < D.size(); ++j) {
-                u[j] = U(j, 0);
-            }
-            num::vec<real> w = exit_rates(D.matrix());
-            num::vec<real> p = last_interior_law(u, w);
-            const idx j = sample_last_interior_state(p, random);
-            [[maybe_unused]] const real duration = V(j, 0) / U(j, 0);
-            current = sample_first_exterior_state(rates, D, j, random);
-        });
+    if (result.trajectories.front().sweeps() != sweep_count) {
+        throw std::runtime_error("Oregonator walker did not complete every sweep");
     }
-    measured.wall = std::chrono::duration<double>(clock_type::now() - start).count();
-    if (measured.reused) {
-        measured.block_prefix /= static_cast<double>(measured.reused);
-        measured.state_prefix /= static_cast<double>(measured.reused);
-    }
-    return measured;
+    sink += result.trajectories.front().times.back();
+    return {seconds, reuse_count ? retained_prefix / reuse_count : 0.0};
 }
 
-result median(idx capacity, bool reuse) {
-    std::array<result, 3> runs{run(capacity, reuse), run(capacity, reuse), run(capacity, reuse)};
-    std::sort(runs.begin(), runs.end(),
-              [](const result &a, const result &b) { return a.wall < b.wall; });
-    return runs[1];
-}
+struct timing {
+    real fresh;
+    real reuse;
+    real speedup;
+    real retained_prefix;
+};
 
-void fields(std::ofstream &csv, const result &r) {
-    csv << ',' << r.selection << ',' << r.factor << ',' << r.solves << ',' << r.other;
+timing median(idx capacity) {
+    std::array<real, 5> fresh, reuse, speedup, retained_prefix;
+    for (idx repeat = 0; repeat < fresh.size(); ++repeat) {
+        run_result fresh_run, reuse_run;
+        if (repeat % 2 == 0) {
+            fresh_run = run(capacity, false, first_seed + repeat);
+            reuse_run = run(capacity, true, first_seed + repeat);
+        } else {
+            reuse_run = run(capacity, true, first_seed + repeat);
+            fresh_run = run(capacity, false, first_seed + repeat);
+        }
+        fresh[repeat] = fresh_run.seconds;
+        reuse[repeat] = reuse_run.seconds;
+        speedup[repeat] = fresh[repeat] / reuse[repeat];
+        retained_prefix[repeat] = reuse_run.retained_prefix;
+    }
+    std::ranges::sort(fresh);
+    std::ranges::sort(reuse);
+    std::ranges::sort(speedup);
+    std::ranges::sort(retained_prefix);
+    return {fresh[2], reuse[2], speedup[2], retained_prefix[2]};
 }
 
 } // namespace
 
-int main(int argc, char **argv) {
-    std::ofstream csv(argc > 1 ? argv[1] : "computational_scaling.csv");
-    csv << "capacity,scratch_wall,reuse_wall,reuse_updates,fresh_factorizations,"
-           "mean_block_prefix,mean_state_prefix,scratch_selection,scratch_factor,"
-           "scratch_solves,scratch_other,reuse_selection,reuse_factor,reuse_solves,reuse_other\n";
-    std::cout << "capacity  scratch (s)  reuse (s)  updates  fresh  block prefix  state prefix\n";
-    for (idx capacity : {idx{60}, idx{120}, idx{240}, idx{360}, idx{480}, idx{600}}) {
-        const result scratch = median(capacity, false);
-        const result reuse = median(capacity, true);
-        csv << capacity << ',' << std::setprecision(10) << scratch.wall << ',' << reuse.wall << ','
-            << reuse.reused << ',' << reuse.fresh << ',' << reuse.block_prefix << ','
-            << reuse.state_prefix;
-        fields(csv, scratch);
-        fields(csv, reuse);
-        csv << '\n';
-        std::cout << std::setw(8) << capacity << std::fixed << std::setprecision(4) << std::setw(13)
-                  << scratch.wall << std::setw(11) << reuse.wall << std::setw(9) << reuse.reused
-                  << std::setw(7) << reuse.fresh << std::setw(14) << reuse.block_prefix
-                  << std::setw(14) << reuse.state_prefix << '\n';
+int main() {
+    array<real> capacity_values, fresh_time, reuse_time, retained_prefix, speedup;
+
+    for (idx capacity = 60; capacity <= 900; capacity += 30) {
+        const timing value = median(capacity);
+        capacity_values.push_back(static_cast<real>(capacity));
+        fresh_time.push_back(value.fresh);
+        reuse_time.push_back(value.reuse);
+        retained_prefix.push_back(value.retained_prefix);
+        speedup.push_back(value.speedup);
     }
+
+    num::io::json data{{"capacity", capacity_values},
+                       {"fresh_seconds", fresh_time},
+                       {"reuse_seconds", reuse_time},
+                       {"retained_prefix", retained_prefix},
+                       {"speedup", speedup}};
+    num::io::write_json(data, "computational_scaling.json");
+
+    return sink == -1.0 ? 1 : 0;
 }

@@ -13,3 +13,7 @@ subsweep_test(test_factor_sampling)
 subsweep_test(test_laplace)
 subsweep_test(test_sweeps)
 subsweep_test(test_selection)
+
+if(SUBSWEEP_BUILD_VALIDATION)
+  add_subdirectory(validation)
+endif()

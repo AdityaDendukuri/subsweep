@@ -66,7 +66,7 @@ auto population =
     subsweep_population(rate_oracle, initial, sweep_count, settings);
 
 auto density =
-    reconstruct_density(population, num::talbot_contour(time, 24));
+    reconstruct_density(population, num::real_talbot_contour(time, 24));
 ```
 
 `capacity` is the largest subnetwork size. `depth` requests reaction-layer growth when the
@@ -122,3 +122,22 @@ auto scores = approximate_cut_time_scores(
      .lanczos_steps = 32,
      .tolerance = 1e-8});
 ```
+
+## Build
+
+```bash
+git submodule update --init
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j8
+ctest --test-dir build --output-on-failure
+```
+
+Benchmarks and the longer statistical validations are opt-in:
+
+```bash
+cmake -S . -B build -DSUBSWEEP_BUILD_BENCHMARKS=ON \
+                         -DSUBSWEEP_BUILD_VALIDATION=ON
+```
+
+These programs write JSON data. Figure renderers live in `plot/`, which is a separate CMake
+project. The library, test, example, and benchmark builds therefore do not require gnuplot.

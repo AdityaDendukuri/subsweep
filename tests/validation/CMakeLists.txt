@@ -1,0 +1,11 @@
+function(subsweep_validation name)
+  add_executable(validate_${name} ${name}.cpp)
+  target_link_libraries(validate_${name} PRIVATE subsweep numerics::io ${ARGN})
+  target_include_directories(validate_${name} PRIVATE ${CMAKE_SOURCE_DIR}/examples)
+  add_test(NAME validate_${name} COMMAND validate_${name})
+  set_tests_properties(validate_${name} PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+endfunction()
+
+subsweep_validation(michaelis_menten)
+subsweep_validation(oregonator numerics::openmp)
+subsweep_validation(committor numerics::openmp)

@@ -22,7 +22,7 @@ target_include_directories(subsweep
 # Numerics supplies the linear algebra used by the subsweep algorithms.
 include(FetchContent)
 set(SUBSWEEP_NUMERICS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ext/numerics"
-    CACHE PATH "numerics source tree; the ext/numerics submodule by default")
+    CACHE PATH "numerics source tree")
 if(NOT EXISTS "${SUBSWEEP_NUMERICS_DIR}/CMakeLists.txt")
   message(FATAL_ERROR "numerics was not found at ${SUBSWEEP_NUMERICS_DIR}. "
                       "Run `git submodule update --init`, or set SUBSWEEP_NUMERICS_DIR.")
@@ -34,7 +34,7 @@ target_link_libraries(subsweep INTERFACE numerics::numerics)
 include(CTest)
 option(SUBSWEEP_BUILD_BENCHMARKS "Build the benchmarks" OFF)
 option(SUBSWEEP_BUILD_EXAMPLES "Build the small user examples" OFF)
-option(SUBSWEEP_BUILD_PAPER_FIGS "Build the manuscript figure programs" OFF)
+option(SUBSWEEP_BUILD_VALIDATION "Build the statistical validation programs" OFF)
 
 if(BUILD_TESTING)
   add_subdirectory(tests)
@@ -44,7 +44,6 @@ if(SUBSWEEP_BUILD_BENCHMARKS)
   add_subdirectory(benchmarks)
 endif()
 
-if(SUBSWEEP_BUILD_EXAMPLES OR SUBSWEEP_BUILD_PAPER_FIGS)
-  find_package(OpenMP)
+if(SUBSWEEP_BUILD_EXAMPLES)
   add_subdirectory(examples)
 endif()

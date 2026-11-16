@@ -6,6 +6,13 @@ build-examples/
 *.csv
 compile_commands.json
 laplacians/
+/committor_*.json
+/computational_scaling.json
+/factor_laplace_crossover.json
+/factor_sampling.json
+/michaelis_menten*.json
+/oregonator_trajectories.json
+/regime_scaling.json
 *.pdf
 *.png
 *.csv

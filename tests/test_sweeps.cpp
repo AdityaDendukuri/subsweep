@@ -120,8 +120,8 @@ int main() {
     check::that(reuses > 0, "walker: aligned walk subnetworks reuse the factor");
 
     constexpr real time = 0.7;
-    auto p = reconstruct_density(sequence, num::talbot_contour(time, 24), false);
-    auto sparse_p = reconstruct_density(sparse_sequence, num::talbot_contour(time, 24), false);
+    auto p = reconstruct_density(sequence, num::real_talbot_contour(time, 24), false);
+    auto sparse_p = reconstruct_density(sparse_sequence, num::real_talbot_contour(time, 24), false);
     real e = std::exp(-2.0 * time);
     check::close(p.probability[0], e, "population: first Poisson state", 1e-10);
     check::close(p.probability[1], 2.0 * time * e, "population: second Poisson state", 1e-10);
@@ -137,7 +137,7 @@ int main() {
         sweep_settings entrances_only{
             .capacity = 1, .regime = regime::sparse, .walkers = walkers, .negligible_mass = 1e-12};
         auto resampled = subsweep_population(births_and_deaths, state<1>{0}, 200, entrances_only);
-        return reconstruct_density(resampled, num::talbot_contour(horizon, 24));
+        return reconstruct_density(resampled, num::real_talbot_contour(horizon, 24));
     };
     auto few = resampled_density(10);
     auto many = resampled_density(1000);
@@ -182,7 +182,7 @@ int main() {
     sweep_settings kept = one_state;
     kept.keep_subnetworks = true;
     auto birth_path = subsweep_walkers(rates, state<1>{0}, 1, 30.0, kept);
-    auto ordered_p = reconstruct_density(birth_path, num::talbot_contour(time, 24), false);
+    auto ordered_p = reconstruct_density(birth_path, num::real_talbot_contour(time, 24), false);
     real worst_ordered = 0.0;
     for (idx n = 0; n < ordered_p.states.size(); ++n) {
         real exact = std::exp(-2.0 * time + n * std::log(2.0 * time) - std::lgamma(n + 1.0));
@@ -195,7 +195,7 @@ int main() {
     sweep_settings small{
         .capacity = 3, .depth = 1, .regime = regime::sparse, .keep_subnetworks = true};
     auto walkers_run = subsweep_walkers(chain, state<1>{0}, 1000, 20.0, small);
-    auto walkers_p = reconstruct_density(walkers_run, num::talbot_contour(3.0, 24), false);
+    auto walkers_p = reconstruct_density(walkers_run, num::real_talbot_contour(3.0, 24), false);
     real ordered_distance = 0.0, ordered_mass = 0.0;
     for (idx i = 0; i < walkers_p.states.size(); ++i) {
         real exact = poisson_density(walkers_p.states[i][0], 2.0, 1.0, 3.0);

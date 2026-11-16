@@ -107,56 +107,65 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
             }
         }
 
-        // R^T U = E and R^T V = U give U(j, k) = Z_{i_k j} and V(j, k) = (Z^2)_{i_k j}
-        num::mat<real> E(D.size(), entrance.size(), 0.0);
-        for (idx k = 0; k < entrance.size(); ++k) {
-            auto i = D.find(entrance[k]);
-            if (!i) {
-                throw std::invalid_argument("each entrance must belong to the subnetwork");
-            }
-            E(*i, k) = 1.0;
-        }
-        num::mat<real> U = num::solve(num::transpose(*Z), E);
-        num::mat<real> V = num::solve(num::transpose(*Z), U);
-
-        // u = Z^T rho, the occupation times of the entrances
-        u = num::vec<real>(D.size(), 0.0);
-        for (idx k = 0; k < entrance.size(); ++k) {
-            for (idx j = 0; j < D.size(); ++j) {
-                u[j] += entrances[k].second * U(j, k);
-            }
-        }
-
-        // Pr(X_{tau-} = j | X_0 = i_k) = Z_{i_k j} w_j, with w = R 1
         num::vec<real> w = D.exit_rates();
+        num::mat<real> U, V;
         array<num::vec<real>> last_interior_probabilities;
-        for (idx k = 0; k < entrance.size(); ++k) {
-            num::vec<real> Z_row(D.size(), 0.0);
-            for (idx j = 0; j < D.size(); ++j) {
-                Z_row[j] = U(j, k);
-            }
-            last_interior_probabilities.push_back(last_interior_law(Z_row, w));
-        }
-
         std::optional<factor_sampler> factors;
         if (sampling == boundary_sampling::lu) {
+            // One aggregate solve supplies the visit scores used to select the next subnetwork.
+            u = occupation_times(*Z, entrance_measure(D, entrances));
             auto LU = num::lu(D.matrix(), num::no_pivot);
-            factors.emplace(LU, w);
+            factors.emplace(factor_sampler::with_duration_contributions(LU, w));
+        } else {
+            // R^T U = E and R^T V = U give U(j,k) = Z_{i_k j} and
+            // V(j,k) = (Z^2)_{i_k j} for every occupied entrance i_k.
+            num::mat<real> E(D.size(), entrance.size(), 0.0);
+            for (idx k = 0; k < entrance.size(); ++k) {
+                auto i = D.find(entrance[k]);
+                if (!i) {
+                    throw std::invalid_argument("each entrance must belong to the subnetwork");
+                }
+                E(*i, k) = 1.0;
+            }
+            U = num::solve(num::transpose(*Z), E);
+            V = num::solve(num::transpose(*Z), U);
+
+            u = num::vec<real>(D.size(), 0.0);
+            for (idx k = 0; k < entrance.size(); ++k) {
+                for (idx j = 0; j < D.size(); ++j) {
+                    u[j] += entrances[k].second * U(j, k);
+                }
+            }
+
+            // Pr(X_{tau-} = j | X_0 = i_k) = Z_{i_k j} w_j, with w = R 1.
+            for (idx k = 0; k < entrance.size(); ++k) {
+                num::vec<real> Z_row(D.size(), 0.0);
+                for (idx j = 0; j < D.size(); ++j) {
+                    Z_row[j] = U(j, k);
+                }
+                last_interior_probabilities.push_back(last_interior_law(Z_row, w));
+            }
         }
 
         for (idx a = 0; a < active.size(); ++a) {
-            // Sample the last interior state and add its conditional expected sweep duration.
             idx walker = active[a];
             idx k = entrance_of[a];
-            idx j = factors ? factors->sample_last_interior(*D.find(entrance[k]), random[walker])
-                            : sample_last_interior_state(last_interior_probabilities[k],
-                                                         random[walker]);
+            idx j;
+            real expected_duration;
+            if (factors) {
+                factor_sweep_sample sample =
+                    factors->sample_with_duration(*D.find(entrance[k]), random[walker]);
+                j = sample.last_interior;
+                expected_duration = sample.duration_contribution;
+            } else {
+                j = sample_last_interior_state(last_interior_probabilities[k], random[walker]);
+                expected_duration = V(j, k) / U(j, k);
+            }
             if (keep_subnetworks) {
                 trajectories[walker].subnetwork.push_back(sequence.R.size() - 1);
                 trajectories[walker].i.push_back(*D.find(entrance[k]));
                 trajectories[walker].j.push_back(j);
             }
-            real expected_duration = V(j, k) / U(j, k);
             if (!(expected_duration > 0.0) || time[walker] + expected_duration >= final_time) {
                 time[walker] = final_time;
                 continue;

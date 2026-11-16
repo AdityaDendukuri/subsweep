@@ -1,9 +1,9 @@
 #include "common/oregonator.hpp"
-#include "plot/plot.hpp"
+#include "io/json.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <iostream>
+#include <omp.h>
 #include <subsweep.hpp>
 
 using namespace subsweep;
@@ -13,6 +13,7 @@ namespace {
 
 constexpr idx reference_population = 1000000;
 constexpr idx reaction_steps = 20;
+constexpr idx maximum_trajectories = 1024;
 
 template <class Function>
 real median_seconds(Function &&function) {
@@ -115,7 +116,7 @@ real total_variation(view<const idx> count, view<const real> law, idx population
 int main() {
     auto rates = oregonator();
     array<state<3>> ensemble;
-    for (idx walker = 0; walker < 256; ++walker) {
+    for (idx walker = 0; walker < maximum_trajectories; ++walker) {
         ensemble.push_back(sample_entrance(rates, 1000 + static_cast<unsigned>(walker)));
     }
 
@@ -138,10 +139,11 @@ int main() {
         (void)fresh;
     });
 
-    array<real> trajectory_values, entrance_values, standard_seconds, factor_seconds;
+    array<real> entrance_values, standard_seconds, factor_seconds;
     array<real> standard_complete_seconds, factor_complete_seconds;
     array<idx> last_count;
-    for (idx trajectories : {idx{4}, idx{8}, idx{16}, idx{32}, idx{64}, idx{128}, idx{256}}) {
+    for (idx trajectories :
+         {idx{4}, idx{8}, idx{16}, idx{32}, idx{64}, idx{128}, idx{256}, idx{512}, idx{1024}}) {
         view<const state<3>> current(ensemble.data(), trajectories);
         array<idx> entrance = entrance_population(D, current, reference_population);
         idx occupied = static_cast<idx>(
@@ -157,15 +159,12 @@ int main() {
             last_count = sampler.sample_last_interior_counts(entrance, random);
         });
 
-        trajectory_values.push_back(static_cast<real>(trajectories));
         entrance_values.push_back(static_cast<real>(occupied));
         standard_seconds.push_back(standard);
         factor_seconds.push_back(factor);
         standard_complete_seconds.push_back(construction_seconds + factorization_seconds +
                                             standard);
         factor_complete_seconds.push_back(construction_seconds + factorization_seconds + factor);
-        std::cout << trajectories << " trajectories, " << occupied << " entrances: standard "
-                  << standard << " s, LU " << factor << " s\n";
     }
 
     array<idx> entrance = entrance_population(D, ensemble, reference_population);
@@ -175,49 +174,45 @@ int main() {
     real error = total_variation(sampler.sample_last_interior_counts(entrance, random), reference,
                                  reference_population);
 
-    std::cout << D.size() << " states, " << distinct.size() << " distinct entrances\n"
-              << "subnetwork construction: " << construction_seconds << " s\n"
-              << "LU factorization: " << factorization_seconds << " s\n"
-              << "LU subsweep total-variation error: " << error << '\n'
-              << "post-factor speedup at " << entrance_values.back()
-              << " entrances: " << standard_seconds.back() / factor_seconds.back() << "x\n"
-              << "complete speedup at " << entrance_values.back()
-              << " entrances: " << standard_complete_seconds.back() / factor_complete_seconds.back()
-              << "x\n";
+    if (error > 0.01)
+        throw std::runtime_error("LU sampling failed its distribution check");
 
-    num::plt::subplot(1, 3);
-    num::plt::subplot_spacing(0.12);
-    num::plt::figure(1680, 480, 18);
-    num::plt::plot(trajectory_values, entrance_values, "Oregonator ensemble",
-                   "linespoints lw 3 pt 7 ps 1.1 lc rgb '#2a9d8f'");
-    num::plt::panel_label("(a)");
-    num::plt::xlabel("Trajectories");
-    num::plt::ylabel("Distinct entrance states");
-    num::plt::xlim(0.0, 270.0);
-    num::plt::ylim(0.0, 150.0);
-    num::plt::legend("top left", 14);
-    num::plt::next();
+    array<idx> occupied;
+    for (idx i = 0; i < entrance.size(); ++i)
+        if (entrance[i] > 0)
+            occupied.push_back(i);
+    num::mat<real> E(D.size(), occupied.size(), 0.0);
+    for (idx k = 0; k < occupied.size(); ++k)
+        E(occupied[k], k) = 1.0;
 
-    num::plt::plot(entrance_values, standard_seconds, "Standard subsweep",
-                   "linespoints lw 3 pt 7 ps 1.1 lc rgb '#355f8a'");
-    num::plt::plot(entrance_values, factor_seconds, "LU subsweep",
-                   "linespoints lw 3 pt 5 ps 1.2 lc rgb '#d45d3f'");
-    num::plt::panel_label("(b)");
-    num::plt::xlabel("Distinct entrance states");
-    num::plt::ylabel("Time for 10^6 trajectories (s)");
-    num::plt::xlim(0.0, 145.0);
-    num::plt::ylim(0.0, 0.0065);
-    num::plt::legend("top left", 14);
-    num::plt::next();
+    omp_set_dynamic(0);
+    const int maximum_threads = omp_get_max_threads();
+    array<real> thread_values, factor_speedup, solve_speedup;
+    array<real> parallel_factor_seconds, parallel_solve_seconds;
+    for (int threads = 1; threads <= maximum_threads; threads *= 2) {
+        omp_set_num_threads(threads);
+        parallel_factor_seconds.push_back(median_seconds([&](idx) {
+            auto fresh = num::lu(D.matrix(), num::no_pivot);
+            (void)fresh;
+        }));
+        parallel_solve_seconds.push_back(median_seconds([&](idx) {
+            auto rows = num::solve(num::transpose(LU), E);
+            (void)rows;
+        }));
+        thread_values.push_back(threads);
+    }
+    for (idx i = 0; i < thread_values.size(); ++i) {
+        factor_speedup.push_back(parallel_factor_seconds.front() / parallel_factor_seconds[i]);
+        solve_speedup.push_back(parallel_solve_seconds.front() / parallel_solve_seconds[i]);
+    }
 
-    num::plt::plot(entrance_values, standard_complete_seconds, "Standard subsweep",
-                   "linespoints lw 3 pt 7 ps 1.1 lc rgb '#355f8a'");
-    num::plt::plot(entrance_values, factor_complete_seconds, "LU subsweep",
-                   "linespoints lw 3 pt 5 ps 1.2 lc rgb '#d45d3f'");
-    num::plt::panel_label("(c)");
-    num::plt::xlabel("Distinct entrance states");
-    num::plt::ylabel("Subnetwork + factor + sample (s)");
-    num::plt::xlim(0.0, 145.0);
-    num::plt::legend("top left", 14);
-    num::plt::savefig("factor_population_scaling.png");
+    num::io::write_json({{"entrance_states", entrance_values},
+                         {"standard_seconds", standard_seconds},
+                         {"lu_seconds", factor_seconds},
+                         {"standard_complete_seconds", standard_complete_seconds},
+                         {"lu_complete_seconds", factor_complete_seconds},
+                         {"threads", thread_values},
+                         {"factor_speedup", factor_speedup},
+                         {"solve_speedup", solve_speedup}},
+                        "factor_sampling.json");
 }

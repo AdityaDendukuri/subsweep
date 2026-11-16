@@ -35,6 +35,15 @@ struct factor_sweep_sample {
     real duration_contribution;
 };
 
+struct lu_chain_path {
+    array<idx> increasing;
+    array<idx> decreasing;
+
+    [[nodiscard]] idx entrance() const { return increasing.front(); }
+    [[nodiscard]] idx highest_index() const { return increasing.back(); }
+    [[nodiscard]] idx last_interior() const { return decreasing.back(); }
+};
+
 // exact two-stage samples of X_{tau-} from triangular factors of R
 class factor_sampler {
   public:
@@ -99,6 +108,31 @@ class factor_sampler {
     template <typename RNG>
     [[nodiscard]] idx sample_last_interior(idx i, RNG &random) {
         return sample_l_chain_exit(sample_u_chain_exit(i, random), random);
+    }
+
+    template <typename RNG>
+    [[nodiscard]] lu_chain_path sample_path(idx i, RNG &random) {
+        if (i >= n_) {
+            throw std::out_of_range("entrance index is outside the factor");
+        }
+
+        lu_chain_path path{{i}, {}};
+        idx l = i;
+        while (idx choice = upper_draw_[l](random)) {
+            l += choice;
+            path.increasing.push_back(l);
+        }
+
+        path.decreasing.push_back(l);
+        idx j = l;
+        while (true) {
+            idx choice = lower_draw_[j](random);
+            if (choice == j) {
+                return path;
+            }
+            j = choice;
+            path.decreasing.push_back(j);
+        }
     }
 
     // Draw the same two stages and accumulate -d/ds log of their local probabilities.
