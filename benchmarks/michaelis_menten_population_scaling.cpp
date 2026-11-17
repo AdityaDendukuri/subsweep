@@ -97,8 +97,7 @@ result subsweep_density(const reaction_network<4> &rates, int substrate_total) {
                             .regime = regime::dense,
                             .walkers = config.value<idx>("max_walkers", 10000),
                             .negligible_mass = 1e-6};
-    auto sequence = subsweep_population(rates, initial,
-                                        config.value<idx>("sweeps", 50), settings);
+    auto sequence = subsweep_population(rates, initial, config.value<idx>("sweeps", 50), settings);
     auto density = reconstruct_density(sequence, num::real_talbot_contour(final_time, 24));
 
     real mean = 0.0;
@@ -113,8 +112,8 @@ int main(int argc, char **argv) {
     config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
     auto rates = michaelis_menten();
     num::io::json data;
-    auto populations = config.value(
-        "populations", array<std::size_t>{50, 100, 200, 400, 800, 1600, 3200, 6400});
+    auto populations =
+        config.value("populations", array<std::size_t>{50, 100, 200, 400, 800, 1600, 3200, 6400});
     for (std::size_t population : populations) {
         int total = static_cast<int>(population);
         data["ssa_seconds"].push_back(ssa_seconds(rates, total));

@@ -71,6 +71,8 @@ int main() {
     num::plt::subplot_position(0, 2, 2, 2);
     num::plt::plot(rate_multiplier, num::io::json_vector<double>(rates.at("ssa_seconds")), "SSA",
                    "linespoints lw 3 pt 7 ps 1.1 lc rgb '#6c757d'");
+    num::plt::plot(rate_multiplier, num::io::json_vector<double>(rates.at("fsp_seconds")), "FSP",
+                   "linespoints lw 3 pt 9 ps 1.1 lc rgb '#d45d3f'");
     num::plt::plot(rate_multiplier, num::io::json_vector<double>(rates.at("subsweep_seconds")),
                    "Subsweep", "linespoints lw 3 pt 5 ps 1.2 lc rgb '#355f8a'");
     num::plt::panel_label("(e)");
@@ -83,7 +85,9 @@ int main() {
     num::plt::next();
 
     num::plt::subplot_position(0, 4, 2, 2);
-    num::plt::plot(population, fsp_seconds, "FSP", "linespoints lw 3 pt 7 lc rgb '#6c757d'");
+    num::plt::plot(population, num::io::json_vector<double>(scaling.at("ssa_seconds")), "SSA",
+                   "linespoints lw 3 pt 7 lc rgb '#6c757d'");
+    num::plt::plot(population, fsp_seconds, "FSP", "linespoints lw 3 pt 9 lc rgb '#d45d3f'");
     num::plt::plot(population, sweep_seconds, "Subsweep", "linespoints lw 3 pt 5 lc rgb '#355f8a'");
     num::plt::panel_label("(f)");
     num::plt::title("State-space scaling");

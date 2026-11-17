@@ -9,7 +9,7 @@ set(NUMERICS_DIR "${CMAKE_CURRENT_LIST_DIR}/../ext/numerics" CACHE PATH "numeric
 FetchContent_Declare(numerics SOURCE_DIR "${NUMERICS_DIR}")
 FetchContent_MakeAvailable(numerics)
 
-foreach(name michaelis_menten oregonator committor)
+foreach(name michaelis_menten oregonator committor factor_sampling)
   add_executable(${name} ${name}.cpp)
   target_link_libraries(${name} PRIVATE numerics::io numerics::plot)
 endforeach()

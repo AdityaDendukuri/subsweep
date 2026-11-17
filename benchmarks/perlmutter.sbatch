@@ -28,7 +28,7 @@ cmake --build build-cluster -j "$SLURM_CPUS_PER_TASK"
 
 mkdir -p cluster-data
 cd cluster-data
-config=../benchmarks/cluster.json
+config=../benchmarks/config_cluster.json
 
 ../build-cluster/tests/validation/validate_michaelis_menten "$config"
 ../build-cluster/benchmarks/enzyme_rate_scaling "$config"

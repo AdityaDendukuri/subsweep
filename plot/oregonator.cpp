@@ -1,6 +1,8 @@
 #include "io/json.hpp"
 #include "plot/plot.hpp"
+#include <iomanip>
 #include <numerics.hpp>
+#include <sstream>
 
 using num::array;
 
@@ -24,19 +26,26 @@ void band(const array<double> &x, const num::io::json &summary, const char *colo
                        color + "'");
 }
 
+std::string slope_label(const char *name, double slope) {
+    std::ostringstream label;
+    label << name << " fit, n^{" << std::fixed << std::setprecision(2) << slope << '}';
+    return label.str();
+}
+
 } // namespace
 
 int main() {
     auto trajectories = num::io::read_json("oregonator_trajectories.json");
-    auto crossover = num::io::read_json("factor_laplace_crossover.json");
+    auto resolvent = num::io::read_json("resolvent_sampling.json");
     auto sampling = num::io::read_json("factor_sampling.json");
+    auto regimes = num::io::read_json("factorization_scaling.json");
     auto times = values(trajectories, "times");
     const char *names[] = {"X", "Y", "Z"};
 
-    num::plt::subplot(2, 3);
-    num::plt::subplot_spacing(0.11);
-    num::plt::figure(1320, 760, 16);
+    num::plt::subplot(4, 60);
+    num::plt::figure(1500, 900, 15);
     for (int species = 0; species < 3; ++species) {
+        num::plt::subplot_position(0, 20 * species, 2, 20);
         const auto &subsweep = trajectories.at("species").at(species).at("subsweep");
         const auto &ssa = trajectories.at("species").at(species).at("ssa");
         band(times, subsweep, "#1f77b4");
@@ -46,7 +55,7 @@ int main() {
         num::plt::plot(times, values(ssa, "mean"), species == 0 ? "SSA" : "",
                        "lines lw 3 lc rgb '#ff7f0e'");
         num::plt::panel_label(std::string("(") + char('a' + species) + ")");
-        num::plt::title(names[species]);
+        num::plt::title(species == 0 ? "Correctness: X" : names[species]);
         num::plt::xlabel("Time");
         num::plt::ylabel("Molecule count");
         num::plt::xlim(times.front(), times.back());
@@ -55,63 +64,77 @@ int main() {
         num::plt::next();
     }
 
-    auto entrances = values(crossover, "entrance_states");
-    num::plt::plot(entrances, values(crossover, "lu_milliseconds"), "LU shifted sampling",
-                   "linespoints lw 3 pt 5 ps 1.2 lc rgb '#2474b5'");
-    num::plt::plot(entrances, values(crossover, "resolvent_milliseconds"), "Standard resolvent",
-                   "linespoints lw 3 pt 7 ps 1.1 lc rgb '#e36a2e'");
+    auto walkers = values(sampling, "walkers");
+    auto shared_per_walker = values(sampling, "shared_end_to_end_seconds_per_walker");
+    array<double> ideal_per_walker;
+    for (num::idx i = 0; i < walkers.size(); ++i) {
+        ideal_per_walker.push_back(shared_per_walker.front() / walkers[i]);
+    }
+    num::plt::subplot_position(2, 0, 2, 20);
+    num::plt::plot(walkers, shared_per_walker, "Subsweep",
+                   "linespoints lw 3 pt 5 ps 1.2 lc rgb '#d45d3f'");
+    num::plt::plot(walkers, ideal_per_walker, "Ideal inverse scaling",
+                   "lines dt 2 lw 1.5 lc rgb '#6b7785'");
     num::plt::panel_label("(d)");
-    num::plt::title("Runtime");
-    num::plt::xlabel("Distinct entrance states");
+    num::plt::title("Runtime versus walker count");
+    num::plt::xlabel("Walkers");
+    num::plt::ylabel("Time per walker (s)");
+    num::plt::loglog();
+    num::plt::legend("top right", 11);
+    num::plt::next();
+
+    auto entrances = values(resolvent, "entrance_states");
+    num::plt::subplot_position(2, 21, 1, 18);
+    num::plt::plot(entrances, values(resolvent, "sampling_milliseconds"), "Resolvent sampling",
+                   "linespoints lw 3 pt 5 ps 1.2 lc rgb '#2474b5'");
+    num::plt::plot(entrances, values(resolvent, "direct_milliseconds"), "Direct resolvent",
+                   "linespoints lw 3 pt 7 ps 1.1 lc rgb '#e36a2e'");
+    num::plt::panel_label("(e)");
+    num::plt::title("Resolvent runtime");
     num::plt::ylabel("Complete time (ms)");
     num::plt::xlim(0.0, 1.04 * entrances.back());
-    num::plt::legend("top left", 12);
+    num::plt::legend("top left", 10);
     num::plt::next();
 
-    num::plt::errorbar(entrances, values(crossover, "mean_relative_error"),
-                       values(crossover, "relative_error_ci"), "",
+    num::plt::subplot_position(3, 21, 1, 18);
+    num::plt::errorbar(entrances, values(resolvent, "mean_relative_error"),
+                       values(resolvent, "relative_error_ci"), "",
                        "yerrorbars lw 1.8 pt 5 ps 0.9 lc rgb '#2474b5'");
-    num::plt::panel_label("(e)");
-    num::plt::title("Accuracy");
-    num::plt::xlabel("Distinct entrance states");
-    num::plt::ylabel("Mean relative transform error (%)");
+    num::plt::title("Transform error");
+    num::plt::xlabel("Distinct entrances (fixed subnetwork)");
+    num::plt::ylabel("Mean relative error");
     num::plt::xlim(0.0, 1.04 * entrances.back());
-    num::plt::ylim(0.0, 0.09);
+    num::plt::ylim(0.0, 0.00065);
+    num::plt::ytics("('0' 0, '1e-4' 0.0001, '2e-4' 0.0002, '3e-4' 0.0003, "
+                    "'4e-4' 0.0004, '5e-4' 0.0005, '6e-4' 0.0006)");
     num::plt::next();
 
-    auto threads = values(sampling, "threads");
-    num::plt::plot(threads, threads, "Ideal", "lines dt 2 lw 2 lc rgb '#6c757d'");
-    num::plt::plot(threads, values(sampling, "factor_speedup"), "Dense LU factorization",
+    auto regime_states = values(regimes, "states");
+    auto dense_seconds = values(regimes, "dense_seconds");
+    auto block_seconds = values(regimes, "block_seconds");
+    num::plt::subplot_position(2, 40, 2, 20);
+    num::plt::plot(regime_states, dense_seconds, slope_label("Dense LU", regimes.at("dense_slope")),
                    "linespoints lw 3 pt 7 ps 1.1 lc rgb '#355f8a'");
-    num::plt::plot(threads, values(sampling, "solve_speedup"), "Batched entrance solves",
+    num::plt::plot(regime_states, block_seconds,
+                   slope_label("Block-tridiagonal LU", regimes.at("block_slope")),
                    "linespoints lw 3 pt 5 ps 1.2 lc rgb '#d45d3f'");
+    array<double> cubic_guide, quadratic_guide;
+    for (double n : regime_states) {
+        double ratio = n / regime_states.back();
+        cubic_guide.push_back(dense_seconds.back() * ratio * ratio * ratio);
+        quadratic_guide.push_back(block_seconds.back() * ratio * ratio);
+    }
+    num::plt::plot(regime_states, cubic_guide, "n^3 reference",
+                   "lines dt 2 lw 1.5 lc rgb '#355f8a'");
+    num::plt::plot(regime_states, quadratic_guide, "n^2 reference",
+                   "lines dt 2 lw 1.5 lc rgb '#d45d3f'");
     num::plt::panel_label("(f)");
-    num::plt::title("Dense parallel speedup");
-    num::plt::xlabel("Threads");
-    num::plt::ylabel("Speedup");
-    num::plt::square();
+    num::plt::title("Structured factorization");
+    num::plt::xlabel("Subnetwork states");
+    num::plt::ylabel("Time (s)");
+    num::plt::loglog();
+    num::plt::xtics("('100' 100, '1000' 1000, '4000' 4000)");
     num::plt::legend("top left", 11);
     num::plt::savefig("oregonator_summary.png");
 
-    auto sampling_entrances = values(sampling, "entrance_states");
-    num::plt::subplot(1, 2);
-    num::plt::figure(1120, 500, 18);
-    num::plt::plot(sampling_entrances, values(sampling, "standard_seconds"), "Standard subsweep",
-                   "linespoints lw 3 pt 7 ps 1.1 lc rgb '#355f8a'");
-    num::plt::plot(sampling_entrances, values(sampling, "lu_seconds"), "LU subsweep",
-                   "linespoints lw 3 pt 5 ps 1.2 lc rgb '#d45d3f'");
-    num::plt::title("Post-factor work");
-    num::plt::xlabel("Distinct entrance states");
-    num::plt::ylabel("Time for 10^6 trajectories (s)");
-    num::plt::legend("top left", 13);
-    num::plt::next();
-    num::plt::plot(sampling_entrances, values(sampling, "standard_complete_seconds"),
-                   "Standard subsweep", "linespoints lw 3 pt 7 ps 1.1 lc rgb '#355f8a'");
-    num::plt::plot(sampling_entrances, values(sampling, "lu_complete_seconds"), "LU subsweep",
-                   "linespoints lw 3 pt 5 ps 1.2 lc rgb '#d45d3f'");
-    num::plt::title("Complete sweep");
-    num::plt::xlabel("Distinct entrance states");
-    num::plt::ylabel("Subnetwork + factor + sample (s)");
-    num::plt::legend("top left", 13);
-    num::plt::savefig("factor_population_scaling.png");
 }

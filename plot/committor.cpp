@@ -96,6 +96,8 @@ int main() {
     num::plt::title("Parallel runtime");
     num::plt::xlabel("Threads");
     num::plt::ylabel("Time (s)");
+    num::plt::semilogx();
+    num::plt::xtics("('1' 1, '4' 4, '16' 16, '64' 64, '256' 256)");
     num::plt::square();
     num::plt::legend("top right", 11);
     num::plt::savefig("committor_sparse_summary.png");
