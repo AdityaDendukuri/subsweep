@@ -1,5 +1,7 @@
 build/
 build-examples/
+build-cluster/
+cluster-data/
 .cache/
 .DS_Store
 *.png

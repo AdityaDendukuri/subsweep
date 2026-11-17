@@ -3,6 +3,7 @@
 #include "subsweep/laplace.hpp"
 #include <algorithm>
 #include <chrono>
+#include <iostream>
 #include <numerics.hpp>
 #include <omp.h>
 
@@ -15,11 +16,12 @@ using namespace subsweep::examples;
 namespace {
 
 real sink = 0.0;
+idx timing_repeats = 7;
 
 template <class Function>
 real median_seconds(Function &&function) {
     array<real> times;
-    for (idx repeat = 0; repeat < 7; ++repeat) {
+    for (idx repeat = 0; repeat < timing_repeats; ++repeat) {
         const auto start = std::chrono::steady_clock::now();
         function();
         times.push_back(
@@ -29,9 +31,8 @@ real median_seconds(Function &&function) {
     return times[times.size() / 2];
 }
 
-array<int> thread_counts() {
+array<int> thread_counts(int maximum) {
     array<int> threads{1};
-    const int maximum = omp_get_max_threads();
     for (int count = 2; count <= maximum; count *= 2)
         threads.push_back(count);
     return threads;
@@ -39,15 +40,25 @@ array<int> thread_counts() {
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    const auto config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
+    timing_repeats = config.value("repeats", 7);
     num::debug::set_level(num::debug::diagnostic_level::basic);
     omp_set_dynamic(0);
-    const array<int> threads = thread_counts();
+    int active_threads = 1;
+#pragma omp parallel
+#pragma omp single
+    active_threads = omp_get_num_threads();
+    std::cout << "OpenMP maximum: " << omp_get_max_threads()
+              << ", active team: " << active_threads << '\n';
+    const int maximum_threads =
+        std::min(omp_get_max_threads(), config.value("max_threads", omp_get_max_threads()));
+    const array<int> threads = thread_counts(maximum_threads);
     array<real> thread_values, cut_time_seconds, talbot_seconds;
 
     laplacian_problem problem = load_laplacian("laplacians/cs-medium.json");
     constexpr idx basin = 0;
-    constexpr idx capacity = 4000;
+    const idx capacity = config.value("committor_states", 4000);
 
     laplacian_chain rates{problem.laplacian, problem.h};
     array<state<1>> states;

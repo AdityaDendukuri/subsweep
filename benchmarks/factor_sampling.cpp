@@ -12,12 +12,25 @@ using namespace subsweep::examples;
 
 namespace {
 
-constexpr idx reference_population = 1000000;
 constexpr idx reaction_steps = 20;
-constexpr idx maximum_trajectories = 1024;
+num::io::json config;
+
+array<std::size_t> powers_of_two(std::size_t first, std::size_t maximum) {
+    array<std::size_t> values;
+    for (std::size_t value = first; value <= maximum; value *= 2) {
+        values.push_back(value);
+        if (value > maximum / 2)
+            break;
+    }
+    if (values.back() != maximum)
+        values.push_back(maximum);
+    return values;
+}
 
 template <class Function>
-real median_seconds(Function &&function, idx repeats = 11) {
+real median_seconds(Function &&function, idx repeats = 0) {
+    if (repeats == 0)
+        repeats = config.value("repeats", 11);
     array<real> seconds;
     for (idx repeat = 0; repeat < repeats; ++repeat) {
         auto start = std::chrono::steady_clock::now();
@@ -114,9 +127,12 @@ real total_variation(view<const idx> count, view<const real> law, idx population
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
     auto rates = oregonator();
     array<state<3>> ensemble;
+    idx maximum_trajectories = config.value("trajectories", 1024);
+    idx reference_population = config.value("samples", 1000000);
     for (idx walker = 0; walker < maximum_trajectories; ++walker) {
         ensemble.push_back(sample_entrance(rates, 1000 + static_cast<unsigned>(walker)));
     }
@@ -143,8 +159,8 @@ int main() {
     array<real> entrance_values, standard_seconds, factor_seconds;
     array<real> standard_complete_seconds, factor_complete_seconds;
     array<idx> last_count;
-    for (idx trajectories :
-         {idx{4}, idx{8}, idx{16}, idx{32}, idx{64}, idx{128}, idx{256}, idx{512}, idx{1024}}) {
+    for (std::size_t count : powers_of_two(4, maximum_trajectories)) {
+        idx trajectories = static_cast<idx>(count);
         view<const state<3>> current(ensemble.data(), trajectories);
         array<idx> entrance = entrance_population(D, current, reference_population);
         idx occupied = static_cast<idx>(
@@ -179,7 +195,8 @@ int main() {
         throw std::runtime_error("LU sampling failed its distribution check");
 
     omp_set_dynamic(0);
-    const int maximum_threads = omp_get_max_threads();
+    const int maximum_threads =
+        std::min(omp_get_max_threads(), config.value("max_threads", omp_get_max_threads()));
     omp_set_num_threads(1);
     array<real> walker_values, shared_per_walker;
     sweep_settings end_to_end{.capacity = 120,
@@ -188,8 +205,10 @@ int main() {
                               .regime = regime::block,
                               .sampling = boundary_sampling::lu,
                               .seed = 900,
-                              .sweep_limit = 12};
-    for (idx walkers : {idx{1}, idx{2}, idx{4}, idx{8}, idx{16}, idx{32}, idx{64}}) {
+                              .sweep_limit = config.value<idx>("sweeps", 12)};
+    idx maximum_walkers = config.value("max_walkers", 64);
+    for (std::size_t count : powers_of_two(1, maximum_walkers)) {
+        idx walkers = static_cast<idx>(count);
         real shared = median_seconds(
             [&](idx repeat) {
                 auto settings = end_to_end;
@@ -201,7 +220,7 @@ int main() {
                     completed += trajectory.sweeps();
                 last_count.assign(1, completed);
             },
-            3);
+            config.value("repeats", 3));
 
         walker_values.push_back(static_cast<real>(walkers));
         shared_per_walker.push_back(shared / static_cast<real>(walkers));

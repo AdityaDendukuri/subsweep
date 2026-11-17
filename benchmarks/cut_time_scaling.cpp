@@ -11,18 +11,16 @@ using namespace subsweep::examples;
 
 namespace {
 
-const array<idx> sizes{512,  729,  1000, 1331, 1728, 2197, 2744,
-                       3375, 4000, 5000, 6000, 7500, 9000, 10000};
-const array<idx> dense_sizes{512, 729, 1000, 1331, 1728, 2197, 2744};
 constexpr idx probes = 80;
 constexpr idx lanczos_steps = 32;
 constexpr real lanczos_tolerance = 1e-2;
 constexpr idx random_seed = 7;
+idx timing_repeats = 3;
 
 template <class Function>
 real median_seconds(Function &&function) {
     array<real> times;
-    for (idx repeat = 0; repeat < 3; ++repeat) {
+    for (idx repeat = 0; repeat < timing_repeats; ++repeat) {
         const auto start = std::chrono::steady_clock::now();
         function();
         const auto stop = std::chrono::steady_clock::now();
@@ -30,7 +28,7 @@ real median_seconds(Function &&function) {
         times.push_back(elapsed_seconds);
     }
     std::sort(times.begin(), times.end());
-    return times[1];
+    return times[times.size() / 2];
 }
 
 template <class Function>
@@ -61,20 +59,31 @@ real compute_slope(const array<real> &n, const array<real> &seconds) {
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    const auto config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
+    timing_repeats = config.value("repeats", 3);
     num::debug::set_level(num::debug::diagnostic_level::basic);
     laplacian_problem problem = load_laplacian("laplacians/cs-medium.json");
     laplacian_chain rates{problem.laplacian, problem.h};
     constexpr idx basin = 0;
-    const int parallel_threads = omp_get_max_threads();
+    const int parallel_threads =
+        std::min(omp_get_max_threads(), config.value("max_threads", omp_get_max_threads()));
+    auto sizes = config.value(
+        "cut_time_states",
+        array<std::size_t>{512, 729, 1000, 1331, 1728, 2197, 2744, 3375, 4000, 5000, 6000,
+                           7500, 9000, 10000});
+    idx maximum_dense_states = config.value("dense_cutoff", 2744);
 
     array<real> n_values, dense_n_values;
     array<real> dense_update_times;
     array<real> sparse_serial_times, sparse_parallel_times;
-    for (idx n : sizes) {
+    for (std::size_t size : sizes) {
         array<state<1>> states;
-        for (idx i : laplacian_neighborhood(problem, problem.starts[basin], n))
+        for (idx i : laplacian_neighborhood(problem, problem.starts[basin], size))
             states.push_back(state<1>{static_cast<int>(i)});
+        idx n = states.size();
+        if (!n_values.empty() && static_cast<idx>(n_values.back()) == n)
+            break;
         auto D = make_subnetwork(rates, std::move(states));
 
         num::vec<real> rho(n, 0.0);
@@ -98,7 +107,7 @@ int main() {
         real sparse_parallel_seconds = median_seconds(sparse_scores);
 
         num::vec<real> exact_scores;
-        if (std::ranges::find(dense_sizes, n) != dense_sizes.end()) {
+        if (n <= maximum_dense_states) {
             real dense_update_seconds = single_seconds([&] {
                 auto factor = num::lu(D.dense_matrix(), num::no_pivot);
                 exact_scores =

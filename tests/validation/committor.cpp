@@ -5,9 +5,12 @@
 using namespace subsweep;
 using namespace subsweep::examples;
 
-int main() {
+int main(int argc, char **argv) {
+    const auto config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
     laplacian_problem problem = load_laplacian("laplacians/cs-medium.json");
-    constexpr idx samples = 1000, reference_samples = 5000, capacity = 60;
+    const idx samples = config.value("trajectories", 1000);
+    const idx reference_samples = 5 * samples;
+    constexpr idx capacity = 60;
     num::vec<real> grid = num::logspace(-12.0, -5.0, 29);
     array<real> times(grid.begin(), grid.end());
     std::array<curves, committor_count> walker, ssa;

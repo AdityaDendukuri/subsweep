@@ -12,11 +12,11 @@ namespace {
 
 constexpr int substrate_total = 50;
 constexpr int enzyme_total = 10;
-constexpr idx trajectories = 1000;
 constexpr real final_time = 10.0;
 constexpr real binding_rate = 0.01;
 constexpr real unbinding_rate = 0.1;
 constexpr unsigned seed = 83;
+num::io::json config;
 
 using enzyme_state = state<4>;
 
@@ -96,6 +96,7 @@ estimate
 run_trajectories(Sample sample,
                  std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now()) {
     real sum = 0.0, sum_square = 0.0;
+    idx trajectories = config.value("trajectories", 1000);
     for (idx trajectory = 0; trajectory < trajectories; ++trajectory) {
         real product = sample(seed + static_cast<unsigned>(trajectory));
         sum += product;
@@ -208,7 +209,8 @@ estimate run_subsweep(const reaction_network<4> &rates) {
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
     const array<real> scales{0.2, 1.0, 5.0, 25.0, 125.0, 625.0, 2500.0};
     array<real> ssa_seconds, fsp_seconds, sweep_seconds;
     array<real> ssa_mean, fsp_mean, sweep_mean, ssa_error, sweep_error;

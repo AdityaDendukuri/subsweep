@@ -13,10 +13,11 @@ using namespace subsweep::examples;
 
 namespace {
 
-constexpr idx path_count = 50000;
-constexpr idx error_repeats = 20;
-constexpr idx timing_repeats = 7;
-constexpr real shift_value = 10000.0;
+constexpr real laplace_parameter = 10000.0;
+
+idx path_count = 50000;
+idx error_repeats = 20;
+idx timing_repeats = 7;
 
 template <class Function>
 real median_seconds(Function &&function) {
@@ -75,8 +76,7 @@ num::vec<real> column(const num::mat<real> &A, idx k) {
     return x;
 }
 
-// Probability of one sampled LU path. A shifted factor loses the missing probability to the
-// independent exit at rate s.
+// Probability of one sampled LU path at Laplace parameter s.
 class path_probability {
   public:
     path_probability(const num::lu_result<real> &LU, view<const real> w)
@@ -110,10 +110,15 @@ class path_probability {
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    const auto config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
+    path_count = config.value("paths", 50000);
+    error_repeats = std::max<idx>(2, config.value("error_repeats", 20));
+    timing_repeats = config.value("repeats", 7);
     auto rates = oregonator();
     array<state<3>> seed_ensemble;
-    for (idx walker = 0; walker < 512; ++walker) {
+    idx seed_trajectories = config.value("trajectories", 512);
+    for (idx walker = 0; walker < seed_trajectories; ++walker) {
         seed_ensemble.push_back(sample_entrance(rates, 1000 + static_cast<unsigned>(walker)));
     }
 
@@ -126,7 +131,7 @@ int main() {
     num::vec<real> w = D.exit_rates();
     num::mat<real> R = D.dense_matrix(), R_s = R;
     for (idx i = 0; i < R_s.rows(); ++i)
-        R_s(i, i) += shift_value;
+        R_s(i, i) += laplace_parameter;
 
     auto LU = num::lu(R, num::no_pivot);
     auto LU_s = num::lu(R_s, num::no_pivot);
@@ -134,8 +139,8 @@ int main() {
     path_probability p0(LU, w);
 
     array<real> entrance_values;
-    array<real> complete_factor_time;
-    array<real> complete_resolvent_time;
+    array<real> sampling_time;
+    array<real> direct_time;
     array<real> mean_relative_error;
     array<real> relative_error_ci;
     real checksum = 0.0;
@@ -174,7 +179,7 @@ int main() {
             auto fresh_LU_s = num::lu(R_s, num::no_pivot);
             num::mat<real> fresh_base_rows =
                 num::solve(num::transpose(fresh_LU), entrances.right_hand_sides);
-            num::mat<real> shifted_rows =
+            num::mat<real> resolvent_rows =
                 num::solve(num::transpose(fresh_LU_s), entrances.right_hand_sides);
 
             array<num::categorical_sampler> exit_law;
@@ -187,12 +192,13 @@ int main() {
             for (idx i : trajectory_entrance) {
                 idx k = entrances.column_of_state[i];
                 idx j = exit_law[k](random);
-                total += shifted_rows(j, k) / fresh_base_rows(j, k);
+                total += resolvent_rows(j, k) / fresh_base_rows(j, k);
             }
             checksum += total;
         });
 
-        num::mat<real> shifted_rows = num::solve(num::transpose(LU_s), entrances.right_hand_sides);
+        num::mat<real> resolvent_rows =
+            num::solve(num::transpose(LU_s), entrances.right_hand_sides);
         array<idx> entrance_count(entrances.state.size(), 0);
         for (idx i : trajectory_entrance)
             ++entrance_count[entrances.column_of_state[i]];
@@ -200,7 +206,7 @@ int main() {
         for (idx k = 0; k < entrances.state.size(); ++k) {
             real transform = 0.0;
             for (idx j = 0; j < D.size(); ++j)
-                transform += shifted_rows(j, k) * w[j];
+                transform += resolvent_rows(j, k) * w[j];
             exact += entrance_count[k] * transform;
         }
         exact /= static_cast<real>(path_count);
@@ -227,18 +233,18 @@ int main() {
         variance /= static_cast<real>(errors.size() - 1);
 
         entrance_values.push_back(static_cast<real>(entrances.state.size()));
-        complete_factor_time.push_back(1e3 * factor_complete);
-        complete_resolvent_time.push_back(1e3 * resolvent_complete);
+        sampling_time.push_back(1e3 * factor_complete);
+        direct_time.push_back(1e3 * resolvent_complete);
         mean_relative_error.push_back(mean_error);
         relative_error_ci.push_back(1.96 * std::sqrt(variance / errors.size()));
     }
 
     num::io::write_json({{"entrance_states", entrance_values},
-                         {"lu_milliseconds", complete_factor_time},
-                         {"resolvent_milliseconds", complete_resolvent_time},
+                         {"sampling_milliseconds", sampling_time},
+                         {"direct_milliseconds", direct_time},
                          {"mean_relative_error", mean_relative_error},
                          {"relative_error_ci", relative_error_ci}},
-                        "factor_laplace_crossover.json");
+                        "resolvent_sampling.json");
 
     return checksum == -1.0;
 }

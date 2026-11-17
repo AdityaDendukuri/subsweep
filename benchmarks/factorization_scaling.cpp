@@ -10,17 +10,19 @@ using namespace subsweep::examples;
 
 namespace {
 
+idx timing_repeats = 3;
+
 template <class Function>
 real median_seconds(Function &&function) {
     array<real> seconds;
-    for (idx repeat = 0; repeat < 3; ++repeat) {
+    for (idx repeat = 0; repeat < timing_repeats; ++repeat) {
         auto start = std::chrono::steady_clock::now();
         function();
         seconds.push_back(
             std::chrono::duration<real>(std::chrono::steady_clock::now() - start).count());
     }
     std::ranges::sort(seconds);
-    return seconds[1];
+    return seconds[seconds.size() / 2];
 }
 
 real slope(const array<real> &states, const array<real> &seconds) {
@@ -52,13 +54,18 @@ array<state<3>> select_states(const decltype(oregonator()) &rates, idx capacity)
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    const auto config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
+    timing_repeats = config.value("repeats", 3);
     auto rates = oregonator();
-    const array<idx> capacities{100, 150, 220, 320, 460, 650, 900, 1200, 1600, 2200, 3000, 4000};
+    auto capacities = config.value(
+        "factorization_states",
+        array<std::size_t>{100, 150, 220, 320, 460, 650, 900, 1200, 1600, 2200, 3000, 4000});
     array<real> states, dense_seconds, block_seconds;
     real checksum = 0.0;
 
-    for (idx capacity : capacities) {
+    for (std::size_t size : capacities) {
+        idx capacity = static_cast<idx>(size);
         auto D = make_subnetwork(rates, select_states(rates, capacity));
         num::vec<real> entrance(D.size(), 0.0), ones(D.size(), 1.0);
         entrance[*D.find(oregonator_initial)] = 1.0;
@@ -81,6 +88,6 @@ int main() {
                          {"block_seconds", block_seconds},
                          {"dense_slope", slope(states, dense_seconds)},
                          {"block_slope", slope(states, block_seconds)}},
-                        "regime_scaling.json");
+                        "factorization_scaling.json");
     return checksum == -1.0;
 }
