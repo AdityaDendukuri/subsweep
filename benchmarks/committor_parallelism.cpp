@@ -56,7 +56,8 @@ int main(int argc, char **argv) {
     const array<int> threads = thread_counts(maximum_threads);
     array<real> thread_values, cut_time_seconds, talbot_seconds;
 
-    laplacian_problem problem = load_laplacian("laplacians/cs-medium.json");
+    laplacian_problem problem =
+        load_laplacian(config.value("laplacian_file", "laplacians/cs-medium.json"));
     constexpr idx basin = 0;
     const idx capacity = config.value("committor_states", 4000);
 

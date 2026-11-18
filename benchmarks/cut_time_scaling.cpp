@@ -63,7 +63,8 @@ int main(int argc, char **argv) {
     const auto config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
     timing_repeats = config.value("repeats", 3);
     num::debug::set_level(num::debug::diagnostic_level::basic);
-    laplacian_problem problem = load_laplacian("laplacians/cs-medium.json");
+    laplacian_problem problem =
+        load_laplacian(config.value("laplacian_file", "laplacians/cs-medium.json"));
     laplacian_chain rates{problem.laplacian, problem.h};
     constexpr idx basin = 0;
     const int parallel_threads =

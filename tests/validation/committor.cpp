@@ -7,7 +7,8 @@ using namespace subsweep::examples;
 
 int main(int argc, char **argv) {
     const auto config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
-    laplacian_problem problem = load_laplacian("laplacians/cs-medium.json");
+    laplacian_problem problem =
+        load_laplacian(config.value("laplacian_file", "laplacians/cs-medium.json"));
     const idx samples = config.value("trajectories", 1000);
     const idx reference_samples = 5 * samples;
     constexpr idx capacity = 60;
