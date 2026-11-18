@@ -25,9 +25,9 @@ simulate_ssa_ensemble(const reaction_network<3, level_function<3>> &rates, idx w
 
 int main(int argc, char **argv) {
     const auto config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
-    const idx walkers = config.value("trajectories", 100);
+    const idx walkers = config.value("oregonator_validation_trajectories", 100);
     const idx ssa_walkers = 2 * walkers;
-    const idx samples = config.value("time_samples", 601);
+    const idx samples = config.value("oregonator_time_samples", 601);
     constexpr real final_time = 1.5;
     auto rate_oracle = oregonator();
     sweep_settings settings{.capacity = 120,

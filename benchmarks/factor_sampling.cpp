@@ -30,7 +30,7 @@ array<std::size_t> powers_of_two(std::size_t first, std::size_t maximum) {
 template <class Function>
 real median_seconds(Function &&function, idx repeats = 0) {
     if (repeats == 0)
-        repeats = config.value("repeats", 11);
+        repeats = config.value("factor_repeats", 3);
     array<real> seconds;
     for (idx repeat = 0; repeat < repeats; ++repeat) {
         auto start = std::chrono::steady_clock::now();
@@ -131,8 +131,8 @@ int main(int argc, char **argv) {
     config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
     auto rates = oregonator();
     array<state<3>> ensemble;
-    idx maximum_trajectories = config.value("trajectories", 1024);
-    idx reference_population = config.value("samples", 1000000);
+    idx maximum_trajectories = config.value("factor_entrance_trajectories", 512);
+    idx reference_population = config.value("factor_reference_population", 1000000);
     for (idx walker = 0; walker < maximum_trajectories; ++walker) {
         ensemble.push_back(sample_entrance(rates, 1000 + static_cast<unsigned>(walker)));
     }
@@ -205,8 +205,8 @@ int main(int argc, char **argv) {
                               .regime = regime::block,
                               .sampling = boundary_sampling::lu,
                               .seed = 900,
-                              .sweep_limit = config.value<idx>("sweeps", 12)};
-    idx maximum_walkers = config.value("max_walkers", 64);
+                              .sweep_limit = config.value<idx>("factor_sweeps", 20)};
+    idx maximum_walkers = config.value("factor_max_walkers", 4096);
     for (std::size_t count : powers_of_two(1, maximum_walkers)) {
         idx walkers = static_cast<idx>(count);
         real shared = median_seconds(
@@ -220,7 +220,7 @@ int main(int argc, char **argv) {
                     completed += trajectory.sweeps();
                 last_count.assign(1, completed);
             },
-            config.value("repeats", 3));
+            config.value("factor_repeats", 3));
 
         walker_values.push_back(static_cast<real>(walkers));
         shared_per_walker.push_back(shared / static_cast<real>(walkers));

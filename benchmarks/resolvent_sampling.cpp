@@ -112,12 +112,12 @@ class path_probability {
 
 int main(int argc, char **argv) {
     const auto config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
-    path_count = config.value("paths", 50000);
-    error_repeats = std::max<idx>(2, config.value("error_repeats", 20));
-    timing_repeats = config.value("repeats", 7);
+    path_count = config.value("resolvent_paths", 50000);
+    error_repeats = std::max<idx>(2, config.value("resolvent_error_repeats", 20));
+    timing_repeats = config.value("resolvent_repeats", 7);
     auto rates = oregonator();
     array<state<3>> seed_ensemble;
-    idx seed_trajectories = config.value("trajectories", 512);
+    idx seed_trajectories = config.value("resolvent_trajectories", 512);
     for (idx walker = 0; walker < seed_trajectories; ++walker) {
         seed_ensemble.push_back(sample_entrance(rates, 1000 + static_cast<unsigned>(walker)));
     }
