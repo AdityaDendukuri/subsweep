@@ -60,9 +60,10 @@ state<3> sample_entrance(const Rates &rates, unsigned seed) {
 array<idx> entrance_population(const subnetwork<state<3>> &D, view<const state<3>> ensemble,
                                idx population) {
     array<idx> count(D.size(), 0);
-    for (idx walker = 0; walker < population; ++walker) {
-        const state<3> &x = ensemble[walker % ensemble.size()];
-        ++count[*D.find(x)];
+    idx complete_copies = population / ensemble.size();
+    idx remainder = population % ensemble.size();
+    for (idx walker = 0; walker < ensemble.size(); ++walker) {
+        count[*D.find(ensemble[walker])] += complete_copies + (walker < remainder);
     }
     return count;
 }
@@ -205,7 +206,7 @@ int main(int argc, char **argv) {
                               .regime = regime::block,
                               .sampling = boundary_sampling::lu,
                               .seed = 900,
-                              .sweep_limit = config.value<idx>("factor_sweeps", 20)};
+                              .sweep_limit = config.value<idx>("factor_sweeps", 12)};
     idx maximum_walkers = config.value("factor_max_walkers", 4096);
     for (std::size_t count : powers_of_two(1, maximum_walkers)) {
         idx walkers = static_cast<idx>(count);

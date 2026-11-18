@@ -6,7 +6,7 @@
   "factor_max_walkers": 4096,
   "factor_reference_population": 1000000,
   "factor_repeats": 3,
-  "factor_sweeps": 20,
+  "factor_sweeps": 12,
   "factorization_states": [100, 150, 220, 320, 460, 650, 900, 1200, 1600, 2200, 3000, 4000, 5600, 8000],
   "max_threads": 128,
   "max_walkers": 50000,
