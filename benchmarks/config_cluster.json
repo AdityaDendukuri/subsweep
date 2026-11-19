@@ -1,6 +1,6 @@
 {
-  "committor_states": 50000,
-  "cut_time_states": [512, 729, 1000, 1331, 1728, 2197, 2744, 3375, 4000, 5000, 6000, 7500, 9000, 10000, 15000, 20000, 30000, 40000, 50000],
+  "committor_states": 10000,
+  "cut_time_states": [512, 729, 1000, 1331, 1728, 2197, 2744, 3375, 4000, 5000, 6000, 7500, 9000, 10000],
   "dense_cutoff": 8000,
   "factor_entrance_trajectories": 512,
   "factor_max_walkers": 4096,

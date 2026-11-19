@@ -6,6 +6,7 @@
 #include <iostream>
 #include <numerics.hpp>
 #include <omp.h>
+#include <stdexcept>
 
 using num::array;
 using num::idx;
@@ -65,6 +66,8 @@ int main(int argc, char **argv) {
     array<state<1>> states;
     for (idx i : laplacian_neighborhood(problem, problem.starts[basin], capacity))
         states.push_back(state<1>{static_cast<int>(i)});
+    if (states.size() == problem.laplacian.n_rows())
+        throw std::invalid_argument("committor_states must define a proper subnetwork");
     auto D = make_subnetwork(rates, std::move(states));
 
     num::vec<real> rho(D.size(), 0.0), h(D.size(), 0.0);

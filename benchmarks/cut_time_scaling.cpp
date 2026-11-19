@@ -83,6 +83,8 @@ int main(int argc, char **argv) {
         for (idx i : laplacian_neighborhood(problem, problem.starts[basin], size))
             states.push_back(state<1>{static_cast<int>(i)});
         idx n = states.size();
+        if (n == problem.laplacian.n_rows())
+            break;
         if (!n_values.empty() && static_cast<idx>(n_values.back()) == n)
             break;
         auto D = make_subnetwork(rates, std::move(states));
