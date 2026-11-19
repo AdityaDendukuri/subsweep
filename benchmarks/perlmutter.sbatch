@@ -34,9 +34,12 @@ config=../benchmarks/config_cluster.json
 ../build-cluster/benchmarks/enzyme_rate_scaling "$config"
 ../build-cluster/benchmarks/michaelis_menten_population_scaling "$config"
 ../build-cluster/tests/validation/validate_oregonator "$config"
-../build-cluster/benchmarks/resolvent_sampling "$config"
-../build-cluster/benchmarks/factor_sampling "$config"
-../build-cluster/benchmarks/factorization_scaling "$config"
+OPENBLAS_NUM_THREADS="$SLURM_CPUS_PER_TASK" MKL_NUM_THREADS="$SLURM_CPUS_PER_TASK" \
+  ../build-cluster/benchmarks/resolvent_sampling "$config"
+OPENBLAS_NUM_THREADS="$SLURM_CPUS_PER_TASK" MKL_NUM_THREADS="$SLURM_CPUS_PER_TASK" \
+  ../build-cluster/benchmarks/factor_sampling "$config"
+OPENBLAS_NUM_THREADS="$SLURM_CPUS_PER_TASK" MKL_NUM_THREADS="$SLURM_CPUS_PER_TASK" \
+  ../build-cluster/benchmarks/factorization_scaling "$config"
 ../build-cluster/tests/validation/validate_committor "$config"
 ../build-cluster/benchmarks/cut_time_scaling "$config"
 ../build-cluster/benchmarks/committor_parallelism "$config"

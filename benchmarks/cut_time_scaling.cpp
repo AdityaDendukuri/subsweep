@@ -1,3 +1,4 @@
+#include "benchmark_metadata.hpp"
 #include "io/json.hpp"
 #include "paper_figs/common/laplacian.hpp"
 #include <algorithm>
@@ -69,10 +70,9 @@ int main(int argc, char **argv) {
     constexpr idx basin = 0;
     const int parallel_threads =
         std::min(omp_get_max_threads(), config.value("max_threads", omp_get_max_threads()));
-    auto sizes = config.value(
-        "cut_time_states",
-        array<std::size_t>{512, 729, 1000, 1331, 1728, 2197, 2744, 3375, 4000, 5000, 6000,
-                           7500, 9000, 10000});
+    auto sizes = config.value("cut_time_states",
+                              array<std::size_t>{512, 729, 1000, 1331, 1728, 2197, 2744, 3375, 4000,
+                                                 5000, 6000, 7500, 9000, 10000});
     idx maximum_dense_states = config.value("dense_cutoff", 2744);
 
     array<real> n_values, dense_n_values;
@@ -126,7 +126,8 @@ int main(int argc, char **argv) {
     }
     if (n_values.size() > 1) {
         num::io::write_json(
-            {{"states", n_values},
+            {{"metadata", benchmarks::metadata()},
+             {"states", n_values},
              {"dense_states", dense_n_values},
              {"dense_seconds", dense_update_times},
              {"sparse_serial_seconds", sparse_serial_times},

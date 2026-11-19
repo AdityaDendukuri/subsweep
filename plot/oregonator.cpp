@@ -1,8 +1,7 @@
 #include "io/json.hpp"
 #include "plot/plot.hpp"
-#include <iomanip>
+#include <algorithm>
 #include <numerics.hpp>
-#include <sstream>
 
 using num::array;
 
@@ -24,12 +23,6 @@ void band(const array<double> &x, const num::io::json &summary, const char *colo
                    std::string("filledcurves closed fs transparent solid 0.16 "
                                "noborder lc rgb '") +
                        color + "'");
-}
-
-std::string slope_label(const char *name, double slope) {
-    std::ostringstream label;
-    label << name << " fit, n^{" << std::fixed << std::setprecision(2) << slope << '}';
-    return label.str();
 }
 
 } // namespace
@@ -84,13 +77,20 @@ int main() {
     num::plt::next();
 
     auto entrances = values(resolvent, "entrance_states");
+    auto direct = values(resolvent, "direct_milliseconds");
+    if (resolvent.contains("direct_blas_milliseconds") &&
+        !resolvent["direct_blas_milliseconds"].empty()) {
+        auto external = values(resolvent, "direct_blas_milliseconds");
+        for (num::idx i = 0; i < direct.size(); ++i)
+            direct[i] = std::min(direct[i], external[i]);
+    }
     num::plt::subplot_position(2, 21, 1, 18);
     num::plt::plot(entrances, values(resolvent, "sampling_milliseconds"), "Resolvent sampling",
                    "linespoints lw 3 pt 5 ps 1.2 lc rgb '#2474b5'");
-    num::plt::plot(entrances, values(resolvent, "direct_milliseconds"), "Direct resolvent",
+    num::plt::plot(entrances, direct, "Direct resolvent",
                    "linespoints lw 3 pt 7 ps 1.1 lc rgb '#e36a2e'");
     num::plt::panel_label("(e)");
-    num::plt::title("Resolvent runtime");
+    num::plt::title("Fixed-sample resolvent runtime");
     num::plt::ylabel("Complete time (ms)");
     num::plt::xlim(0.0, 1.04 * entrances.back());
     num::plt::legend("top left", 10);
@@ -113,11 +113,13 @@ int main() {
     auto dense_seconds = values(regimes, "dense_seconds");
     auto block_seconds = values(regimes, "block_seconds");
     num::plt::subplot_position(2, 40, 2, 20);
-    num::plt::plot(regime_states, dense_seconds, slope_label("Dense LU", regimes.at("dense_slope")),
+    num::plt::plot(regime_states, dense_seconds, "Dense LU",
                    "linespoints lw 3 pt 7 ps 1.1 lc rgb '#355f8a'");
-    num::plt::plot(regime_states, block_seconds,
-                   slope_label("Block-tridiagonal LU", regimes.at("block_slope")),
+    num::plt::plot(regime_states, block_seconds, "Block-tridiagonal LU",
                    "linespoints lw 3 pt 5 ps 1.2 lc rgb '#d45d3f'");
+    if (regimes.contains("lapack_seconds") && !regimes["lapack_seconds"].empty())
+        num::plt::plot(regime_states, values(regimes, "lapack_seconds"), "Pivoted LAPACK LU",
+                       "linespoints lw 2 pt 9 ps 1.0 lc rgb '#6b7280'");
     array<double> cubic_guide, quadratic_guide;
     for (double n : regime_states) {
         double ratio = n / regime_states.back();
@@ -136,5 +138,4 @@ int main() {
     num::plt::xtics("('100' 100, '1000' 1000, '4000' 4000)");
     num::plt::legend("top left", 11);
     num::plt::savefig("oregonator_summary.png");
-
 }

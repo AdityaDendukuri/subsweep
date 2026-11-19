@@ -1,3 +1,4 @@
+#include "benchmark_metadata.hpp"
 #include "io/json.hpp"
 #include "paper_figs/common/models.hpp"
 #include <algorithm>
@@ -99,11 +100,9 @@ int main() {
         speedup.push_back(value.speedup);
     }
 
-    num::io::json data{{"capacity", capacity_values},
-                       {"fresh_seconds", fresh_time},
-                       {"reuse_seconds", reuse_time},
-                       {"retained_prefix", retained_prefix},
-                       {"speedup", speedup}};
+    num::io::json data{{"metadata", benchmarks::metadata()}, {"capacity", capacity_values},
+                       {"fresh_seconds", fresh_time},        {"reuse_seconds", reuse_time},
+                       {"retained_prefix", retained_prefix}, {"speedup", speedup}};
     num::io::write_json(data, "computational_scaling.json");
 
     return sink == -1.0 ? 1 : 0;

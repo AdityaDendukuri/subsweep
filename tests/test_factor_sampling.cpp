@@ -1,6 +1,7 @@
 // exact LU and Cholesky sampling of the last state before exit
 
 #include "check.hpp"
+#include <limits>
 #include <subsweep.hpp>
 
 using namespace subsweep;
@@ -162,6 +163,32 @@ void check_exit_times_from_factors(const num::spmat &R, const num::lu_result<rea
     check::done("exit times from factors");
 }
 
+void check_invalid_factors_are_rejected() {
+    num::lu_result<real> factor;
+    factor.LU = num::mat<real>(2, 2, 0.0);
+    factor.LU(0, 0) = factor.LU(1, 1) = 1.0;
+    factor.LU(0, 1) = 0.1;
+    num::vec<real> w(2, 1.0);
+
+    bool rejected = false;
+    try {
+        factor_sampler sampler(factor, w);
+    } catch (const std::invalid_argument &) {
+        rejected = true;
+    }
+    check::that(rejected, "factor sampling rejects a positive off-diagonal factor entry");
+
+    factor.LU(0, 1) = std::numeric_limits<real>::quiet_NaN();
+    rejected = false;
+    try {
+        factor_sampler sampler(factor, w);
+    } catch (const std::invalid_argument &) {
+        rejected = true;
+    }
+    check::that(rejected, "factor sampling rejects a non-finite factor entry");
+    check::done("invalid factors");
+}
+
 } // namespace
 
 int main() {
@@ -175,6 +202,7 @@ int main() {
     num::spmat symmetric = symmetric_rate_matrix(9);
     auto C = num::cholesky(num::assume_spd(num::dense(symmetric)));
     compare_samples(symmetric, C, "Cholesky");
+    check_invalid_factors_are_rejected();
 
     return check::report("factor sampling");
 }

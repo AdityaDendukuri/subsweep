@@ -6,6 +6,7 @@
 #include "stochastic/categorical.hpp"
 #include "subsweep/exit.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -14,12 +15,9 @@ namespace subsweep {
 
 namespace detail {
 
-inline real nonnegative_factor_weight(real value, real scale) {
+inline real nonnegative_factor_weight(real value, real scale, bool &invalid) noexcept {
     real tolerance = 1e-12 * std::max(real{1.0}, scale);
-    if (value < -tolerance) {
-        throw std::invalid_argument(
-            "factor sampling requires nonpositive off-diagonal factor entries");
-    }
+    invalid = invalid || !std::isfinite(value) || value < -tolerance;
     return std::max(real{0.0}, value);
 }
 
@@ -219,6 +217,9 @@ class factor_sampler {
     void initialize(view<const real> w, Upper U, Lower L) {
         // z = U 1 = L^{-1} w
         num::vec<real> z(n_, 0.0);
+#if defined(_OPENMP)
+#pragma omp parallel for schedule(static) if (n_ >= 256)
+#endif
         for (idx j = 0; j < n_; ++j) {
             real row_scale = 0.0;
             for (idx k = j; k < n_; ++k) {
@@ -231,45 +232,60 @@ class factor_sampler {
             }
         }
 
-        upper_weights_.reserve(n_);
-        lower_weights_.reserve(n_);
+        for (idx j = 0; j < n_; ++j) {
+            if (!(U(j, j) > 0.0) || !(L(j, j) > 0.0))
+                throw std::invalid_argument("factor sampling requires positive pivots");
+        }
+        upper_weights_.resize(n_);
+        lower_weights_.resize(n_);
+        std::atomic_bool invalid_weight = false;
+#if defined(_OPENMP)
+#pragma omp parallel for schedule(static) if (n_ >= 256)
+#endif
         for (idx j = 0; j < n_; ++j) {
             real U_jj = U(j, j);
-            if (!(U_jj > 0.0) || !(L(j, j) > 0.0)) {
-                throw std::invalid_argument("factor sampling requires positive pivots");
-            }
+            bool invalid_row = false;
 
             // stop at j with weight z_j, or move upward to k with weight -U_jk
             num::vec<real> upper(n_ - j, 0.0);
-            upper[0] = detail::nonnegative_factor_weight(z[j], U_jj);
+            upper[0] = detail::nonnegative_factor_weight(z[j], U_jj, invalid_row);
             for (idx k = j + 1; k < n_; ++k) {
-                upper[k - j] = detail::nonnegative_factor_weight(-U(j, k), U_jj);
+                upper[k - j] = detail::nonnegative_factor_weight(-U(j, k), U_jj, invalid_row);
             }
-            upper_weights_.push_back(std::move(upper));
+            upper_weights_[j] = std::move(upper);
 
             // return j with weight w_j, or move downward to k with weight -L_jk z_k
             num::vec<real> lower(j + 1, 0.0);
             if (z[j] > 0.0) {
                 real scale = std::abs(L(j, j) * z[j]);
                 for (idx k = 0; k < j; ++k) {
-                    lower[k] = detail::nonnegative_factor_weight(-L(j, k) * z[k], scale);
+                    lower[k] =
+                        detail::nonnegative_factor_weight(-L(j, k) * z[k], scale, invalid_row);
                 }
-                lower[j] = detail::nonnegative_factor_weight(w[j], scale);
+                lower[j] = detail::nonnegative_factor_weight(w[j], scale, invalid_row);
             } else {
                 // this index cannot terminate the upper walk
                 lower[j] = 1.0;
             }
-            lower_weights_.push_back(std::move(lower));
+            lower_weights_[j] = std::move(lower);
+            if (invalid_row)
+                invalid_weight.store(true, std::memory_order_relaxed);
         }
+        if (invalid_weight.load(std::memory_order_relaxed))
+            throw std::invalid_argument(
+                "factor sampling requires nonpositive off-diagonal factor entries");
         prepare_draws();
     }
 
     void prepare_draws() {
-        upper_draw_.reserve(n_);
-        lower_draw_.reserve(n_);
+        upper_draw_.resize(n_);
+        lower_draw_.resize(n_);
+#if defined(_OPENMP)
+#pragma omp parallel for schedule(static) if (n_ >= 256)
+#endif
         for (idx j = 0; j < n_; ++j) {
-            upper_draw_.emplace_back(upper_weights_[j].span());
-            lower_draw_.emplace_back(lower_weights_[j].span());
+            upper_draw_[j] = num::categorical_sampler(upper_weights_[j].span());
+            lower_draw_[j] = num::categorical_sampler(lower_weights_[j].span());
         }
     }
 

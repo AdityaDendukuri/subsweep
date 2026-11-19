@@ -1,3 +1,4 @@
+#include "benchmark_metadata.hpp"
 #include "io/json.hpp"
 #include "paper_figs/common/models.hpp"
 #include <chrono>
@@ -230,7 +231,8 @@ int main(int argc, char **argv) {
         sweep_error.push_back(sweep.standard_error);
     }
 
-    num::io::write_json({{"rate_multiplier", scales},
+    num::io::write_json({{"metadata", benchmarks::metadata()},
+                         {"rate_multiplier", scales},
                          {"ssa_seconds", ssa_seconds},
                          {"fsp_seconds", fsp_seconds},
                          {"subsweep_seconds", sweep_seconds},

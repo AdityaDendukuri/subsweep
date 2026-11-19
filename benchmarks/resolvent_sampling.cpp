@@ -1,3 +1,5 @@
+#include "benchmark_linear.hpp"
+#include "benchmark_metadata.hpp"
 #include "common/oregonator.hpp"
 #include "io/json.hpp"
 
@@ -141,6 +143,7 @@ int main(int argc, char **argv) {
     array<real> entrance_values;
     array<real> sampling_time;
     array<real> direct_time;
+    array<real> direct_blas_time;
     array<real> mean_relative_error;
     array<real> relative_error_ci;
     real checksum = 0.0;
@@ -197,6 +200,31 @@ int main(int argc, char **argv) {
             checksum += total;
         });
 
+        real blas_complete = 0.0;
+        if constexpr (num::has_blas) {
+            blas_complete = median_seconds([&](idx repeat) {
+                auto fresh_LU = num::lu(R, num::no_pivot);
+                auto fresh_LU_s = num::lu(R_s, num::no_pivot);
+                num::mat<real> fresh_base_rows =
+                    benchmarks::external_blas_transpose_solve(fresh_LU, entrances.right_hand_sides);
+                num::mat<real> resolvent_rows = benchmarks::external_blas_transpose_solve(
+                    fresh_LU_s, entrances.right_hand_sides);
+
+                array<num::categorical_sampler> exit_law;
+                for (idx k = 0; k < entrances.state.size(); ++k)
+                    exit_law.emplace_back(last_interior_law(column(fresh_base_rows, k), w));
+
+                num::rng random(100 + static_cast<unsigned>(repeat));
+                real total = 0.0;
+                for (idx i : trajectory_entrance) {
+                    idx k = entrances.column_of_state[i];
+                    idx j = exit_law[k](random);
+                    total += resolvent_rows(j, k) / fresh_base_rows(j, k);
+                }
+                checksum += total;
+            });
+        }
+
         num::mat<real> resolvent_rows =
             num::solve(num::transpose(LU_s), entrances.right_hand_sides);
         array<idx> entrance_count(entrances.state.size(), 0);
@@ -235,13 +263,26 @@ int main(int argc, char **argv) {
         entrance_values.push_back(static_cast<real>(entrances.state.size()));
         sampling_time.push_back(1e3 * factor_complete);
         direct_time.push_back(1e3 * resolvent_complete);
+        if constexpr (num::has_blas)
+            direct_blas_time.push_back(1e3 * blas_complete);
         mean_relative_error.push_back(mean_error);
         relative_error_ci.push_back(1.96 * std::sqrt(variance / errors.size()));
     }
 
-    num::io::write_json({{"entrance_states", entrance_values},
+    auto run_metadata = benchmarks::metadata();
+    run_metadata["subnetwork_states"] = D.size();
+    run_metadata["sampled_paths"] = path_count;
+    run_metadata["seed_trajectories"] = seed_trajectories;
+    run_metadata["timing_repeats"] = timing_repeats;
+    run_metadata["laplace_parameter"] = laplace_parameter;
+    run_metadata["direct_internal_kernel"] = "parallel no-pivot multi-RHS triangular solve";
+    run_metadata["direct_external_alternative"] = "CBLAS triangular solve";
+
+    num::io::write_json({{"metadata", run_metadata},
+                         {"entrance_states", entrance_values},
                          {"sampling_milliseconds", sampling_time},
                          {"direct_milliseconds", direct_time},
+                         {"direct_blas_milliseconds", direct_blas_time},
                          {"mean_relative_error", mean_relative_error},
                          {"relative_error_ci", relative_error_ci}},
                         "resolvent_sampling.json");

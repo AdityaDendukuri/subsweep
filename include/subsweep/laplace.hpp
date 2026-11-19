@@ -41,18 +41,23 @@ struct sweep_transform {
     num::spmat T = num::spmat::from_triplets(0, 0, {}, {}, {});
 };
 
-// the local densities of each subnetwork at the contour `nodes`
-[[nodiscard]] inline num::array<num::vec<real>>
-inverse_laplace(num::view<const sweep_transform> transforms, num::idx initial_row,
-                num::view<const num::contour_node> nodes,
-                num::auto_resolvent_options options = {}) {
-    if (transforms.empty() || nodes.empty() || initial_row >= transforms.front().R.n_rows()) {
+// Reconstruct several contours while reusing every subnetwork's symbolic resolvent analysis.
+[[nodiscard]] inline num::array<num::array<num::vec<real>>>
+inverse_laplace_batch(num::view<const sweep_transform> transforms, num::idx initial_row,
+                      num::view<const num::array<num::contour_node>> contours,
+                      num::auto_resolvent_options options = {}) {
+    if (transforms.empty() || contours.empty() || initial_row >= transforms.front().R.n_rows()) {
         throw std::invalid_argument(
-            "Laplace reconstruction needs transforms, contour nodes, and an initial row");
+            "Laplace reconstruction needs transforms, contours, and an initial row");
     }
-    // the resolvent of -R_k^T for each subnetwork, factored again at every node
+    for (const auto &nodes : contours) {
+        if (nodes.empty())
+            throw std::invalid_argument("Laplace reconstruction contours cannot be empty");
+    }
+
+    // The resolvent of -R_k^T for each subnetwork. Its symbolic analysis is shared by all nodes.
     num::array<num::auto_resolvent> resolvent;
-    num::array<num::vec<real>> result;
+    num::array<num::vec<real>> result_template;
     for (num::idx k = 0; k < transforms.size(); ++k) {
         const auto &[R, T] = transforms[k];
         if (R.n_rows() != R.n_cols()) {
@@ -63,12 +68,12 @@ inverse_laplace(num::view<const sweep_transform> transforms, num::idx initial_ro
             throw std::invalid_argument("T must map one sweep to the next");
         }
         resolvent.emplace_back(num::scaled(num::transpose(R), -1.0), options);
-        result.emplace_back(R.n_rows(), 0.0);
+        result_template.emplace_back(R.n_rows(), 0.0);
     }
 
     auto evaluate = [&](const num::contour_node &node) {
         const auto &[s, weight] = node;
-        auto local = result;
+        auto local = result_template;
         num::vec<num::cplx> a(transforms.front().R.n_rows(), 0.0);
         a[initial_row] = 1.0;
         for (num::idx k = 0; k < transforms.size(); ++k) {
@@ -91,30 +96,52 @@ inverse_laplace(num::view<const sweep_transform> transforms, num::idx initial_ro
         return local;
     };
 
-    // Nodes are independent. Sum their contributions in node order for a reproducible result.
-    num::array<num::array<num::vec<real>>> contribution(nodes.size());
-    num::array<std::exception_ptr> failure(nodes.size());
-#if defined(_OPENMP)
-#pragma omp parallel for schedule(static)
-#endif
-    for (num::idx node = 0; node < nodes.size(); ++node) {
-        try {
-            contribution[node] = evaluate(nodes[node]);
-        } catch (...) {
-            failure[node] = std::current_exception();
+    num::array<num::idx> contour_of_task, node_of_task;
+    for (num::idx contour = 0; contour < contours.size(); ++contour) {
+        for (num::idx node = 0; node < contours[contour].size(); ++node) {
+            contour_of_task.push_back(contour);
+            node_of_task.push_back(node);
         }
     }
-    for (num::idx node = 0; node < nodes.size(); ++node) {
-        if (failure[node]) {
-            std::rethrow_exception(failure[node]);
+
+    // All (contour, node) pairs are independent. The final sum retains node order.
+    num::array<num::array<num::vec<real>>> contribution(contour_of_task.size());
+    num::array<std::exception_ptr> failure(contour_of_task.size());
+#if defined(_OPENMP)
+#pragma omp parallel for schedule(dynamic, 1)
+#endif
+    for (num::idx task = 0; task < contour_of_task.size(); ++task) {
+        try {
+            contribution[task] = evaluate(contours[contour_of_task[task]][node_of_task[task]]);
+        } catch (...) {
+            failure[task] = std::current_exception();
         }
-        for (num::idx k = 0; k < contribution[node].size(); ++k) {
-            for (num::idx i = 0; i < contribution[node][k].size(); ++i) {
-                result[k][i] += contribution[node][k][i];
+    }
+
+    num::array<num::array<num::vec<real>>> result(contours.size(),
+                                                  num::array<num::vec<real>>(result_template));
+    for (num::idx task = 0; task < contribution.size(); ++task) {
+        if (failure[task]) {
+            std::rethrow_exception(failure[task]);
+        }
+        const num::idx contour = contour_of_task[task];
+        for (num::idx k = 0; k < contribution[task].size(); ++k) {
+            for (num::idx i = 0; i < contribution[task][k].size(); ++i) {
+                result[contour][k][i] += contribution[task][k][i];
             }
         }
     }
     return result;
+}
+
+// The local densities of each subnetwork at one contour.
+[[nodiscard]] inline num::array<num::vec<real>>
+inverse_laplace(num::view<const sweep_transform> transforms, num::idx initial_row,
+                num::view<const num::contour_node> nodes,
+                num::auto_resolvent_options options = {}) {
+    num::array<num::array<num::contour_node>> contours;
+    contours.emplace_back(nodes.begin(), nodes.end());
+    return std::move(inverse_laplace_batch(transforms, initial_row, contours, options).front());
 }
 
 } // namespace subsweep

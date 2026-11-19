@@ -1,3 +1,4 @@
+#include "benchmark_metadata.hpp"
 #include "io/json.hpp"
 #include "paper_figs/common/models.hpp"
 #include <chrono>
@@ -112,6 +113,7 @@ int main(int argc, char **argv) {
     config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
     auto rates = michaelis_menten();
     num::io::json data;
+    data["metadata"] = benchmarks::metadata();
     auto populations =
         config.value("populations", array<std::size_t>{50, 100, 200, 400, 800, 1600, 3200, 6400});
     for (std::size_t population : populations) {

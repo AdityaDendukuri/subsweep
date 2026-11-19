@@ -88,16 +88,16 @@ int main() {
     num::plt::next();
 
     auto threads = values(parallel, "threads");
-    num::plt::plot(threads, values(parallel, "cut_time_seconds"), "AC2 + PCG + Lanczos probes",
+    num::plt::plot(threads, values(parallel, "probe_seconds"), "Lanczos probes",
                    "linespoints lw 3 pt 7 ps 1.1 lc rgb '#355f8a'");
-    num::plt::plot(threads, values(parallel, "talbot_seconds"), "Talbot inversion (KLU)",
+    num::plt::plot(threads, values(parallel, "talbot_seconds"), "Talbot time grid",
                    "linespoints lw 3 pt 5 ps 1.2 lc rgb '#d45d3f'");
     num::plt::panel_label("(f)");
-    num::plt::title("Parallel runtime");
+    num::plt::title("Parallel wall time");
     num::plt::xlabel("Threads");
     num::plt::ylabel("Time (s)");
-    num::plt::semilogx();
-    num::plt::xtics("('1' 1, '4' 4, '16' 16, '64' 64, '256' 256)");
+    num::plt::loglog();
+    num::plt::xtics("('1' 1, '2' 2, '4' 4, '8' 8, '16' 16, '32' 32, '64' 64, '128' 128)");
     num::plt::square();
     num::plt::legend("top right", 11);
     num::plt::savefig("committor_sparse_summary.png");

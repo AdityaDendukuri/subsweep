@@ -34,5 +34,17 @@ int main() {
     check::close(p[1][0], std::exp(-2.0 * time) - std::exp(-5.0 * time),
                  "Laplace composition: transferred second sweep", 1e-10);
 
+    const array<real> times{0.2, 0.7, 1.3};
+    array<array<num::contour_node>> contours;
+    for (real t : times)
+        contours.push_back(num::real_talbot_contour(t, 24));
+    const auto batch = inverse_laplace_batch(composed, 0, contours);
+    for (idx i = 0; i < times.size(); ++i) {
+        check::close(batch[i][0][0], std::exp(-2.0 * times[i]),
+                     "Batched Laplace reconstruction: first sweep", 1e-10);
+        check::close(batch[i][1][0], std::exp(-2.0 * times[i]) - std::exp(-5.0 * times[i]),
+                     "Batched Laplace reconstruction: transferred second sweep", 1e-10);
+    }
+
     return check::report("Laplace reconstruction");
 }

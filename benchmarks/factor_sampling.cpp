@@ -1,3 +1,5 @@
+#include "benchmark_linear.hpp"
+#include "benchmark_metadata.hpp"
 #include "common/oregonator.hpp"
 #include "io/json.hpp"
 #include <algorithm>
@@ -74,28 +76,36 @@ num::vec<real> boundary_row(const num::lu_result<real> &LU, view<const real> w, 
     return last_interior_law(num::solve(num::transpose(LU), e).span(), w);
 }
 
-array<idx> standard_subsweep(const num::lu_result<real> &LU, view<const real> w,
-                             view<const idx> entrance, num::rng &random) {
+struct standard_problem {
     array<idx> occupied;
+    num::mat<real> right_hand_sides;
+};
+
+standard_problem prepare_standard(idx states, view<const idx> entrance) {
+    standard_problem problem;
     for (idx i = 0; i < entrance.size(); ++i) {
         if (entrance[i] > 0) {
-            occupied.push_back(i);
+            problem.occupied.push_back(i);
         }
     }
-    num::mat<real> E(LU.size(), occupied.size(), 0.0);
-    for (idx k = 0; k < occupied.size(); ++k) {
-        E(occupied[k], k) = 1.0;
+    problem.right_hand_sides = num::mat<real>(states, problem.occupied.size(), 0.0);
+    for (idx k = 0; k < problem.occupied.size(); ++k) {
+        problem.right_hand_sides(problem.occupied[k], k) = 1.0;
     }
-    num::mat<real> Z_rows = num::solve(num::transpose(LU), E);
+    return problem;
+}
 
-    array<idx> last_interior(LU.size(), 0);
-    for (idx k = 0; k < occupied.size(); ++k) {
-        num::vec<real> Z_row(LU.size(), 0.0);
-        for (idx j = 0; j < LU.size(); ++j) {
+array<idx> sample_standard(const num::mat<real> &Z_rows, view<const real> w,
+                           const standard_problem &problem, view<const idx> entrance,
+                           num::rng &random) {
+    array<idx> last_interior(Z_rows.rows(), 0);
+    for (idx k = 0; k < problem.occupied.size(); ++k) {
+        num::vec<real> Z_row(Z_rows.rows(), 0.0);
+        for (idx j = 0; j < Z_rows.rows(); ++j) {
             Z_row[j] = Z_rows(j, k);
         }
-        auto count =
-            sample_last_interior_counts(last_interior_law(Z_row, w), entrance[occupied[k]], random);
+        auto count = sample_last_interior_counts(last_interior_law(Z_row, w),
+                                                 entrance[problem.occupied[k]], random);
         for (idx j = 0; j < last_interior.size(); ++j) {
             last_interior[j] += count[j];
         }
@@ -157,7 +167,9 @@ int main(int argc, char **argv) {
         (void)fresh;
     });
 
-    array<real> entrance_values, standard_seconds, factor_seconds;
+    array<real> entrance_values, standard_seconds, factor_seconds, blas_seconds;
+    array<real> standard_solve_seconds, standard_draw_seconds;
+    array<real> factor_setup_seconds, factor_propagation_seconds;
     array<real> standard_complete_seconds, factor_complete_seconds;
     array<idx> last_count;
     for (std::size_t count : powers_of_two(4, maximum_trajectories)) {
@@ -166,20 +178,51 @@ int main(int argc, char **argv) {
         array<idx> entrance = entrance_population(D, current, reference_population);
         idx occupied = static_cast<idx>(
             std::count_if(entrance.begin(), entrance.end(), [](idx count) { return count > 0; }));
+        standard_problem problem = prepare_standard(D.size(), entrance);
+        num::mat<real> rows = num::solve(num::transpose(LU), problem.right_hand_sides);
+        factor_sampler cached_sampler(LU, w);
 
         real standard = median_seconds([&](idx repeat) {
             num::rng random(200 + static_cast<unsigned>(repeat));
-            last_count = standard_subsweep(LU, w, entrance, random);
+            auto fresh_problem = prepare_standard(D.size(), entrance);
+            auto fresh_rows = num::solve(num::transpose(LU), fresh_problem.right_hand_sides);
+            last_count = sample_standard(fresh_rows, w, fresh_problem, entrance, random);
+        });
+        real standard_solve = median_seconds(
+            [&](idx) { rows = num::solve(num::transpose(LU), problem.right_hand_sides); });
+        real standard_draw = median_seconds([&](idx repeat) {
+            num::rng random(300 + static_cast<unsigned>(repeat));
+            last_count = sample_standard(rows, w, problem, entrance, random);
         });
         real factor = median_seconds([&](idx repeat) {
             num::rng random(200 + static_cast<unsigned>(repeat));
             factor_sampler sampler(LU, w);
             last_count = sampler.sample_last_interior_counts(entrance, random);
         });
+        real factor_setup = median_seconds([&](idx) {
+            factor_sampler sampler(LU, w);
+            last_count[0] += sampler.size() == 0;
+        });
+        real factor_propagation = median_seconds([&](idx repeat) {
+            num::rng random(300 + static_cast<unsigned>(repeat));
+            last_count = cached_sampler.sample_last_interior_counts(entrance, random);
+        });
+        if constexpr (num::has_blas) {
+            blas_seconds.push_back(median_seconds([&](idx repeat) {
+                num::rng random(400 + static_cast<unsigned>(repeat));
+                auto fresh_rows =
+                    benchmarks::external_blas_transpose_solve(LU, problem.right_hand_sides);
+                last_count = sample_standard(fresh_rows, w, problem, entrance, random);
+            }));
+        }
 
         entrance_values.push_back(static_cast<real>(occupied));
         standard_seconds.push_back(standard);
+        standard_solve_seconds.push_back(standard_solve);
+        standard_draw_seconds.push_back(standard_draw);
         factor_seconds.push_back(factor);
+        factor_setup_seconds.push_back(factor_setup);
+        factor_propagation_seconds.push_back(factor_propagation);
         standard_complete_seconds.push_back(construction_seconds + factorization_seconds +
                                             standard);
         factor_complete_seconds.push_back(construction_seconds + factorization_seconds + factor);
@@ -254,9 +297,23 @@ int main(int argc, char **argv) {
         solve_speedup.push_back(parallel_solve_seconds.front() / parallel_solve_seconds[i]);
     }
 
-    num::io::write_json({{"entrance_states", entrance_values},
+    auto run_metadata = benchmarks::metadata();
+    run_metadata["subnetwork_states"] = D.size();
+    run_metadata["reference_population"] = reference_population;
+    run_metadata["entrance_trajectories"] = maximum_trajectories;
+    run_metadata["timing_repeats"] = config.value("factor_repeats", 3);
+    run_metadata["internal_kernel"] = "parallel no-pivot LU and multi-RHS triangular solve";
+    run_metadata["external_alternative"] = "CBLAS triangular solve";
+
+    num::io::write_json({{"metadata", run_metadata},
+                         {"entrance_states", entrance_values},
                          {"standard_seconds", standard_seconds},
+                         {"standard_solve_seconds", standard_solve_seconds},
+                         {"standard_draw_seconds", standard_draw_seconds},
+                         {"external_blas_seconds", blas_seconds},
                          {"lu_seconds", factor_seconds},
+                         {"lu_setup_seconds", factor_setup_seconds},
+                         {"lu_propagation_seconds", factor_propagation_seconds},
                          {"standard_complete_seconds", standard_complete_seconds},
                          {"lu_complete_seconds", factor_complete_seconds},
                          {"threads", thread_values},
