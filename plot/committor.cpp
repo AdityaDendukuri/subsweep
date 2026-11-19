@@ -62,8 +62,11 @@ int main() {
 
     auto states = values(scaling, "states");
     num::plt::plot(values(scaling, "dense_states"), values(scaling, "dense_seconds"),
-                   slope_label("Dense exact LU", scaling.at("dense_slope")),
+                   slope_label("Dense rebuild", scaling.at("dense_slope")),
                    "linespoints lw 3 pt 7 ps 1.2 lc rgb '#355f8a'");
+    num::plt::plot(values(scaling, "dense_states"), values(scaling, "dense_update_seconds"),
+                   slope_label("Dense one-state update", scaling.at("dense_update_slope")),
+                   "linespoints lw 3 pt 11 ps 1.2 lc rgb '#8c4f9e'");
     num::plt::plot(states, values(scaling, "sparse_serial_seconds"),
                    slope_label("Sparse AC2, 1 thread", scaling.at("sparse_serial_slope")),
                    "linespoints lw 3 pt 5 ps 1.3 lc rgb '#d45d3f'");
@@ -78,6 +81,7 @@ int main() {
     num::plt::xlabel("Subnetwork states");
     num::plt::ylabel("Time for all cut-time scores (s)");
     num::plt::loglog();
+    num::plt::xtics("('500' 500, '1k' 1000, '2k' 2000, '4k' 4000, '6k' 6000, '8k' 8000, '10k' 10000)");
     num::plt::square();
     num::plt::legend("top left", 10);
     num::plt::next();

@@ -1,7 +1,7 @@
 {
   "committor_states": 10000,
-  "cut_time_states": [512, 729, 1000, 1331, 1728, 2197, 2744, 3375, 4000, 5000, 6000, 7500, 9000, 10000],
-  "dense_cutoff": 8000,
+  "cut_time_states": [512, 729, 1000, 1331, 1728, 2197, 2744, 3375, 4000, 5000, 6000, 7500, 8000, 8500, 9000, 9500],
+  "dense_cutoff": 9500,
   "factor_entrance_trajectories": 512,
   "factor_max_walkers": 4096,
   "factor_reference_population": 1000000,
@@ -17,7 +17,7 @@
   "parallel_repeats": 3,
   "parallel_probes": 256,
   "parallel_talbot_times": 16,
-  "repeats": 7,
+  "repeats": 3,
   "resolvent_error_repeats": 30,
   "resolvent_paths": 200000,
   "resolvent_repeats": 7,

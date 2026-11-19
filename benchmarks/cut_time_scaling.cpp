@@ -32,13 +32,6 @@ real median_seconds(Function &&function) {
     return times[times.size() / 2];
 }
 
-template <class Function>
-real single_seconds(Function &&function) {
-    const auto start = std::chrono::steady_clock::now();
-    function();
-    return std::chrono::duration<real>(std::chrono::steady_clock::now() - start).count();
-}
-
 real compute_slope(const array<real> &n, const array<real> &seconds) {
     real mean_log_n = 0.0;
     real mean_log_seconds = 0.0;
@@ -76,12 +69,15 @@ int main(int argc, char **argv) {
     idx maximum_dense_states = config.value("dense_cutoff", 2744);
 
     array<real> n_values, dense_n_values;
-    array<real> dense_update_times;
+    array<real> dense_rebuild_times, dense_update_times;
     array<real> sparse_serial_times, sparse_parallel_times;
     for (std::size_t size : sizes) {
+        auto neighborhood = laplacian_neighborhood(problem, problem.starts[basin], size + 1);
+        if (neighborhood.size() <= size)
+            break;
         array<state<1>> states;
-        for (idx i : laplacian_neighborhood(problem, problem.starts[basin], size))
-            states.push_back(state<1>{static_cast<int>(i)});
+        for (idx i = 0; i < size; ++i)
+            states.push_back(state<1>{static_cast<int>(neighborhood[i])});
         idx n = states.size();
         if (n == problem.laplacian.n_rows())
             break;
@@ -111,12 +107,38 @@ int main(int argc, char **argv) {
 
         num::vec<real> exact_scores;
         if (n <= maximum_dense_states) {
-            real dense_update_seconds = single_seconds([&] {
-                auto factor = num::lu(D.dense_matrix(), num::no_pivot);
+            real dense_rebuild_seconds = median_seconds([&] {
+                auto factor = num::cholesky(D.matrix(), symmetrizer);
                 exact_scores =
                     exact_cut_time_scores(D, rho, factor, num::inverse_diagonal(factor, n));
             });
+
+            array<idx> no_changes;
+            dense_inverse previous(D.dense_matrix(), symmetrizer, nullptr, no_changes);
+            array<state<1>> next_states;
+            for (idx i = 0; i + 1 < n; ++i)
+                next_states.push_back(D.states()[i]);
+            next_states.push_back(state<1>{static_cast<int>(neighborhood[size])});
+            update_subnetwork(D, std::move(next_states), rates);
+            if (D.changed().size() != 1)
+                throw std::runtime_error("dense update benchmark must replace one state");
+
+            rho = num::vec<real>(n, 0.0);
+            rho[*D.find(state<1>{static_cast<int>(problem.starts[basin])})] = 1.0;
+            for (idx i = 0; i < n; ++i)
+                symmetrizer[i] = problem.h[static_cast<idx>(D.states()[i][0])];
+
+            real dense_update_seconds = median_seconds([&] {
+                dense_inverse updated(D.dense_matrix(), symmetrizer, &previous, D.changed());
+                if (!updated.reused())
+                    throw std::runtime_error("dense update benchmark rebuilt the inverse");
+                num::vec<real> inverse_diagonal(n);
+                for (idx i = 0; i < n; ++i)
+                    inverse_diagonal[i] = updated.matrix()(i, i);
+                exact_scores = exact_cut_time_scores(D, rho, updated, inverse_diagonal);
+            });
             dense_n_values.push_back(static_cast<real>(n));
+            dense_rebuild_times.push_back(dense_rebuild_seconds);
             dense_update_times.push_back(dense_update_seconds);
         }
 
@@ -129,11 +151,13 @@ int main(int argc, char **argv) {
             {{"metadata", benchmarks::metadata()},
              {"states", n_values},
              {"dense_states", dense_n_values},
-             {"dense_seconds", dense_update_times},
+             {"dense_seconds", dense_rebuild_times},
+             {"dense_update_seconds", dense_update_times},
              {"sparse_serial_seconds", sparse_serial_times},
              {"sparse_parallel_seconds", sparse_parallel_times},
              {"parallel_threads", parallel_threads},
-             {"dense_slope", compute_slope(dense_n_values, dense_update_times)},
+             {"dense_slope", compute_slope(dense_n_values, dense_rebuild_times)},
+             {"dense_update_slope", compute_slope(dense_n_values, dense_update_times)},
              {"sparse_serial_slope", compute_slope(n_values, sparse_serial_times)},
              {"sparse_parallel_slope", compute_slope(n_values, sparse_parallel_times)}},
             "committor_cut_time_scaling.json");
