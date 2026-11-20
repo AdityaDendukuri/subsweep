@@ -67,6 +67,7 @@ int main(int argc, char **argv) {
                               array<std::size_t>{512, 729, 1000, 1331, 1728, 2197, 2744, 3375, 4000,
                                                  5000, 6000, 7500, 9000, 10000});
     idx maximum_dense_states = config.value("dense_cutoff", 2744);
+    idx walkers = config.value("walkers", 1);
 
     array<real> n_values, dense_n_values;
     array<real> dense_rebuild_times, dense_update_times;
@@ -128,6 +129,14 @@ int main(int argc, char **argv) {
             for (idx i = 0; i < n; ++i)
                 symmetrizer[i] = problem.h[static_cast<idx>(D.states()[i][0])];
 
+            const idx entrances = std::min(walkers, n);
+            num::mat<real> entrance_rhs(n, entrances, 0.0);
+            for (idx k = 0; k < entrances; ++k) {
+                const idx row = entrances == 1 ? 0 : k * (n - 1) / (entrances - 1);
+                entrance_rhs(row, k) = 1.0;
+            }
+
+            num::mat<real> entrance_occupations;
             real dense_update_seconds = median_seconds([&] {
                 dense_inverse updated(D.dense_matrix(), symmetrizer, &previous, D.changed());
                 if (!updated.reused())
@@ -136,6 +145,7 @@ int main(int argc, char **argv) {
                 for (idx i = 0; i < n; ++i)
                     inverse_diagonal[i] = updated.matrix()(i, i);
                 exact_scores = exact_cut_time_scores(D, rho, updated, inverse_diagonal);
+                entrance_occupations = num::solve(num::transpose(updated), entrance_rhs);
             });
             dense_n_values.push_back(static_cast<real>(n));
             dense_rebuild_times.push_back(dense_rebuild_seconds);
@@ -153,6 +163,7 @@ int main(int argc, char **argv) {
              {"dense_states", dense_n_values},
              {"dense_seconds", dense_rebuild_times},
              {"dense_update_seconds", dense_update_times},
+             {"walkers", walkers},
              {"sparse_serial_seconds", sparse_serial_times},
              {"sparse_parallel_seconds", sparse_parallel_times},
              {"parallel_threads", parallel_threads},

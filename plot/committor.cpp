@@ -64,8 +64,10 @@ int main() {
     num::plt::plot(values(scaling, "dense_states"), values(scaling, "dense_seconds"),
                    slope_label("Dense rebuild", scaling.at("dense_slope")),
                    "linespoints lw 3 pt 7 ps 1.2 lc rgb '#355f8a'");
+    const std::string update_label =
+        "Dense update, " + std::to_string(scaling.value("walkers", 1)) + " entrances";
     num::plt::plot(values(scaling, "dense_states"), values(scaling, "dense_update_seconds"),
-                   slope_label("Dense one-state update", scaling.at("dense_update_slope")),
+                   slope_label(update_label, scaling.at("dense_update_slope")),
                    "linespoints lw 3 pt 11 ps 1.2 lc rgb '#8c4f9e'");
     num::plt::plot(states, values(scaling, "sparse_serial_seconds"),
                    slope_label("Sparse AC2, 1 thread", scaling.at("sparse_serial_slope")),
@@ -77,9 +79,9 @@ int main() {
                                scaling.at("sparse_parallel_slope")),
                    "linespoints lw 3 pt 9 ps 1.2 lc rgb '#2a9d62'");
     num::plt::panel_label("(e)");
-    num::plt::title("Cut-time scaling");
+    num::plt::title("Subnetwork scaling");
     num::plt::xlabel("Subnetwork states");
-    num::plt::ylabel("Time for all cut-time scores (s)");
+    num::plt::ylabel("Wall time (s)");
     num::plt::loglog();
     num::plt::xtics("('500' 500, '1k' 1000, '2k' 2000, '4k' 4000, '6k' 6000, '8k' 8000, '10k' 10000)");
     num::plt::square();
