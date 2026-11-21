@@ -21,11 +21,12 @@ struct population_sweep_result {
     [[nodiscard]] idx sweeps() const { return transforms.size(); }
 };
 
-template <typename State, detail::oracle<State> Rates, typename SelectD, typename ComputeZ>
+template <typename State, detail::oracle<State> Rates, typename SelectD, typename ComputeZ,
+          typename ComputeScore>
 [[nodiscard]] population_sweep_result<State>
 sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD select_D,
-                 ComputeZ compute_Z, idx walkers, real negligible_mass, unsigned seed,
-                 boundary_sampling sampling = boundary_sampling::standard) {
+                 ComputeZ compute_Z, ComputeScore compute_score, idx walkers, real negligible_mass,
+                 unsigned seed, boundary_sampling sampling = boundary_sampling::standard) {
     if (sweeps == 0) {
         throw std::invalid_argument("population subsweep needs a positive sweep count");
     }
@@ -51,6 +52,7 @@ sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD s
     subnetwork<State> D;
     std::optional<factor> Z;
     num::vec<real> u;
+    num::vec<real> selection_score;
 
     for (idx sweep = 0; sweep < sweeps; ++sweep) {
         // The entrances are the sampled boundary law of the preceding sweep.
@@ -67,8 +69,8 @@ sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD s
         // the states of the last D, whose transitions into entering states form T
         array<State> previous(D.states().begin(), D.states().end());
         const subnetwork<State> *previous_D = D.size() ? &D : nullptr;
-        const num::vec<real> *previous_u = u.size() ? &u : nullptr;
-        update_subnetwork(D, select_D(entrances, previous_D, previous_u), rates);
+        const num::vec<real> *previous_score = selection_score.size() ? &selection_score : nullptr;
+        update_subnetwork(D, select_D(entrances, previous_D, previous_score), rates);
         num::vec<real> rho_D(D.size(), 0.0);
         for (const auto &[x, weight] : entrances) {
             auto i = D.find(x);
@@ -108,6 +110,7 @@ sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD s
 
         update_factor(Z, D, compute_Z);
         u = occupation_times(*Z, rho_D);
+        selection_score = compute_score(D, rho_D, u, static_cast<const factor &>(*Z));
         num::vec<real> w = D.exit_rates();
         unordered_map<State, idx> first_exterior;
         if (sampling == boundary_sampling::lu) {
@@ -150,9 +153,13 @@ template <typename State, detail::oracle<State> Rates>
 subsweep_population(const Rates &rates, const State &initial, idx sweeps,
                     const sweep_settings &settings = {}) {
     return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
-        return sweep_population(
-            rates, initial, sweeps, capacity_selection<State>(rates, settings, false), compute_Z,
-            settings.walker_count(), settings.negligible_mass, settings.seed, settings.sampling);
+        auto score = [&](const auto &D, const auto &rho, const auto &u, const auto &Z) {
+            return shedding_scores(rates, D, rho, u, Z, settings);
+        };
+        return sweep_population(rates, initial, sweeps,
+                                capacity_selection<State>(rates, settings, false), compute_Z, score,
+                                settings.walker_count(), settings.negligible_mass, settings.seed,
+                                settings.sampling);
     });
 }
 
@@ -173,7 +180,10 @@ subsweep_population(const Rates &rates, const State &initial, idx sweeps,
         return select(entrances, previous, u);
     };
     return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
-        return sweep_population(rates, initial, sweeps, select_D, compute_Z,
+        auto score = [&](const auto &D, const auto &rho, const auto &u, const auto &Z) {
+            return shedding_scores(rates, D, rho, u, Z, settings);
+        };
+        return sweep_population(rates, initial, sweeps, select_D, compute_Z, score,
                                 settings.walker_count(), settings.negligible_mass, settings.seed,
                                 settings.sampling);
     });

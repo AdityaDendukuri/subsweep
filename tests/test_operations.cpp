@@ -87,38 +87,6 @@ void test_three_factorizations_have_the_same_rows() {
     check::done("three factorizations have the same rows");
 }
 
-void test_dense_inverse_updates_multiple_rows() {
-    num::mat<real> R0(4, 4, 0.0);
-    for (idx i = 0; i < 4; ++i) {
-        R0(i, i) = 4.0 + i;
-    }
-    R0(0, 1) = R0(1, 0) = -0.5;
-    R0(1, 2) = R0(2, 1) = -0.4;
-    R0(2, 3) = R0(3, 2) = -0.3;
-
-    array<idx> unchanged;
-    dense_inverse previous(R0, nullptr, unchanged);
-
-    num::mat<real> R = R0;
-    R(0, 0) = 4.5;
-    R(0, 1) = R(1, 0) = -0.25;
-    R(0, 2) = R(2, 0) = -0.15;
-    R(2, 2) = 6.5;
-    R(2, 3) = R(3, 2) = -0.1;
-
-    array<idx> changed{0, 2};
-    dense_inverse updated(R, &previous, changed);
-    num::mat<real> expected = num::solve(num::lu(R, num::no_pivot), num::identity(4));
-    for (idx i = 0; i < 4; ++i) {
-        for (idx j = 0; j < 4; ++j) {
-            check::close(updated.matrix()(i, j), expected(i, j),
-                         "dense inverse: multi-row Woodbury update", 1e-12);
-        }
-    }
-    check::that(updated.reused(), "dense inverse: retained inverse was reused");
-    check::done("dense inverse updates multiple rows");
-}
-
 void test_sparse_cut_time_scores_use_probes() {
     auto D = make_subnetwork(random_walk{0.0}, array<state<1>>{{-1}, {0}, {1}});
     num::vec<real> rho(D.size(), 0.0);
@@ -147,7 +115,6 @@ int main() {
     test_walker_exit_operations();
     test_population_boundary_operation();
     test_three_factorizations_have_the_same_rows();
-    test_dense_inverse_updates_multiple_rows();
     test_sparse_cut_time_scores_use_probes();
     return check::report("public operations");
 }

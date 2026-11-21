@@ -47,6 +47,11 @@ class laplacian_chain {
         return result;
     }
 
+    [[nodiscard]] real stationary_weight(const state<1> &x) const {
+        const real h = h_[static_cast<idx>(x[0])];
+        return h * h;
+    }
+
   private:
     [[nodiscard]] num::real total_rate(const state<1> &x) const {
         real total = 0.0;

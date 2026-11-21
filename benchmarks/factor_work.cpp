@@ -104,8 +104,9 @@ sampled_exit sample_factor_path(const num::lu_result<real> &LU, view<const real>
 template <typename State, rate_oracle<State> Rates>
 work measure(std::string_view name, const Rates &rates, const State &initial,
              sweep_settings settings, idx walkers, idx sweeps) {
+    settings.shedding = shedding_rule::expected_visits;
     subnetwork<State> D;
-    num::vec<real> occupation;
+    num::vec<real> occupation, selection_score;
     array<State> current(walkers, initial);
     array<num::rng> exit_random, path_random;
     for (idx walker = 0; walker < walkers; ++walker) {
@@ -125,8 +126,8 @@ work measure(std::string_view name, const Rates &rates, const State &initial,
         }
 
         const subnetwork<State> *previous_D = D.size() ? &D : nullptr;
-        const num::vec<real> *previous_occupation = occupation.size() ? &occupation : nullptr;
-        update_subnetwork(D, select_D(entrances, previous_D, previous_occupation), rates);
+        const num::vec<real> *previous_score = selection_score.size() ? &selection_score : nullptr;
+        update_subnetwork(D, select_D(entrances, previous_D, previous_score), rates);
         auto LU = num::lu(D.matrix(), num::no_pivot);
         num::vec<real> w = exit_rates(D.matrix());
         const idx n = D.size(), d = entrance.size();
@@ -150,6 +151,8 @@ work measure(std::string_view name, const Rates &rates, const State &initial,
             }
             exit_law.emplace_back(last_interior_law(row, w));
         }
+        selection_score =
+            expected_visit_scores(D.total_rates(), occupation, entrance_measure(D, entrances));
 
         idx path_steps = 0;
         for (idx walker = 0; walker < walkers; ++walker) {

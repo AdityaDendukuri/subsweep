@@ -115,8 +115,11 @@ int main() {
         reuses += Z.reused() ? 1 : 0;
         return Z;
     };
+    auto counted_score = [&](const auto &D, const auto &rho, const auto &u, const auto &Z) {
+        return shedding_scores(walk, D, rho, u, Z, window);
+    };
     (void)sweep_walkers(walk, state<1>{0}, 1, 5.0, capacity_selection<state<1>>(walk, window),
-                        counted_Z, window.sweep_limit, window.seed);
+                        counted_Z, counted_score, window.sweep_limit, window.seed);
     check::that(reuses > 0, "walker: aligned walk subnetworks reuse the factor");
 
     constexpr real time = 0.7;

@@ -36,5 +36,16 @@ int main() {
                     "selection: every entrance is kept");
     }
 
+    check::that(resolved_shedding_rule<state<1>>(walk, {}) == shedding_rule::exact,
+                "selection: exact shedding is the general default");
+    reversible_leveled_walk reversible{{0.3}};
+    check::that(
+        resolved_shedding_rule<state<1>>(reversible, sweep_settings{.regime = regime::sparse}) ==
+            shedding_rule::randomized,
+        "selection: sparse reversible chains use randomized cut-time scores");
+    check::that(resolved_shedding_rule<state<1>>(
+                    reversible, sweep_settings{.regime = regime::dense}) == shedding_rule::exact,
+                "selection: dense reversible chains use exact cut-time scores");
+
     return check::report("selection");
 }

@@ -166,8 +166,11 @@ inline curves conditional_mean_committor_means(const laplacian_problem &problem,
         auto factorize = [](const subnetwork<state<1>> &D, auto) {
             return num::lu(D.matrix(), num::no_pivot);
         };
+        auto score = [](const auto &, const auto &, const auto &, const auto &) {
+            return num::vec<real>{};
+        };
         auto result = sweep_walkers(rates, state<1>{static_cast<int>(initial)}, 1, times.back(),
-                                    select_D, factorize, 1000000,
+                                    select_D, factorize, score, 1000000,
                                     seed + static_cast<unsigned>(sample), false, sampling);
         const auto &trajectory = result.trajectories.front();
         idx state_index = 0;

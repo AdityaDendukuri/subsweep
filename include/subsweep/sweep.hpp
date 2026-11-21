@@ -3,7 +3,6 @@
 
 #include "linear/factorization/factor.hpp"
 #include "linear/factorization/reuse.hpp"
-#include "subsweep/dense_inverse.hpp"
 #include "subsweep/subnetwork.hpp"
 #include <cmath>
 #include <cstddef>
@@ -19,7 +18,7 @@ namespace subsweep {
 enum class regime {
     // block when the chain has levels, sparse otherwise
     automatic,
-    // a dense inverse, initialized by Cholesky for reversible chains and LU otherwise
+    // dense Cholesky for reversible chains and dense LU otherwise
     dense,
     // block LU in the chain's levels, refactored from the first changed level
     block,
@@ -35,6 +34,13 @@ enum class boundary_sampling {
     lu,
 };
 
+enum class shedding_rule {
+    automatic,
+    exact,
+    randomized,
+    expected_visits,
+};
+
 // everything a sweep needs besides the chain
 struct sweep_settings {
     // the largest number of states in one subnetwork
@@ -47,12 +53,19 @@ struct sweep_settings {
     bool shed_by_level = false;
     subsweep::regime regime = subsweep::regime::automatic;
     subsweep::boundary_sampling sampling = subsweep::boundary_sampling::standard;
+    subsweep::shedding_rule shedding = subsweep::shedding_rule::automatic;
     unsigned seed = 42;
+
+    idx shedding_probes = 80;
+    idx shedding_lanczos_steps = 32;
+    real shedding_tolerance = 1e-2;
 
     // The most sweeps of one walker.
     idx sweep_limit = std::numeric_limits<idx>::max();
     // Keep each sweep's R, entrance index, and last interior index for reconstruction.
     bool keep_subnetworks = false;
+    // Reuse the preceding sweep's solver when the regime supports it.
+    bool reuse_factor = true;
 
     // Walkers used for a population boundary-law sample, or the capacity when zero.
     idx walkers = 0;
@@ -88,11 +101,11 @@ decltype(auto) with_regime(regime chosen, const Rates &rates, Run &&run) {
                 for (idx i = 0; i < D.size(); ++i) {
                     h[i] = std::sqrt(rates.stationary_weight(D.state(i)));
                 }
-                return dense_inverse(D.dense_matrix(), h, previous, D.changed());
+                return num::cholesky(D.matrix(), h, previous, D.changed());
             });
         } else {
             return run([](const subnetwork<State> &D, auto previous) {
-                return dense_inverse(D.dense_matrix(), previous, D.changed());
+                return num::lu(D.matrix(), num::no_pivot, previous, D.changed());
             });
         }
     case regime::block:
@@ -104,7 +117,7 @@ decltype(auto) with_regime(regime chosen, const Rates &rates, Run &&run) {
             throw std::invalid_argument("the block regime needs a chain with levels");
         }
     case regime::block_cholesky:
-        if constexpr (reversible_oracle<Rates, State>) {
+        if constexpr (leveled_oracle<Rates, State> && reversible_oracle<Rates, State>) {
             return run([&rates](const subnetwork<State> &D, auto previous) {
                 num::vec<real> h(D.size());
                 for (idx i = 0; i < D.size(); ++i) {

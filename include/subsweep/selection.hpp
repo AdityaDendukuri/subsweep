@@ -8,6 +8,7 @@
 #include "subsweep/subnetwork.hpp"
 #include "subsweep/sweep.hpp"
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace subsweep {
@@ -81,32 +82,85 @@ void shed(array<State> &states, const num::vec<real> &score,
     num::remove_indices(states, candidates);
 }
 
-// expected-visit scores from a fresh factor
-template <typename State, detail::oracle<State> Rates>
-[[nodiscard]] num::vec<real> fresh_visit_scores(const Rates &rates, const array<State> &states,
-                                                const array<std::pair<State, real>> &entrances) {
-    subnetwork<State> E = make_subnetwork(rates, states);
-    num::vec<real> rho = entrance_measure(E, entrances);
-    num::vec<real> u = occupation_times(num::lu(E.matrix(), num::sparse), rho);
-    num::vec<real> score = expected_visit_scores(E.total_rates(), u, rho);
-    num::vec<real> result(states.size(), 0.0);
-    for (idx i = 0; i < states.size(); ++i) {
-        result[i] = score[*E.find(states[i])];
-    }
-    return result;
+template <typename State, typename Rates>
+[[nodiscard]] shedding_rule resolved_shedding_rule(const Rates &, const sweep_settings &settings) {
+    if (settings.shedding != shedding_rule::automatic)
+        return settings.shedding;
+    regime chosen = settings.regime;
+    if (chosen == regime::automatic)
+        chosen = leveled_oracle<Rates, State> ? regime::block : regime::sparse;
+    if (chosen == regime::sparse && reversible_oracle<Rates, State>)
+        return shedding_rule::randomized;
+    return shedding_rule::exact;
 }
 
-// expected-visit scores from the last sweep; a state new to D scores zero
+template <typename State, detail::oracle<State> Rates, typename Solver>
+[[nodiscard]] num::vec<real> shedding_scores(const Rates &rates, const subnetwork<State> &D,
+                                             const num::vec<real> &rho,
+                                             const num::vec<real> &occupation, const Solver &factor,
+                                             const sweep_settings &settings) {
+    switch (resolved_shedding_rule<State>(rates, settings)) {
+    case shedding_rule::expected_visits:
+        return expected_visit_scores(D.total_rates(), occupation, rho);
+    case shedding_rule::randomized:
+        if constexpr (reversible_oracle<Rates, State>) {
+            num::vec<real> h(D.size(), 0.0);
+            for (idx i = 0; i < D.size(); ++i)
+                h[i] = std::sqrt(rates.stationary_weight(D.state(i)));
+            return approximate_cut_time_scores(D, rho, h,
+                                               {.preconditioner = num::ac2,
+                                                .probes = settings.shedding_probes,
+                                                .lanczos_steps = settings.shedding_lanczos_steps,
+                                                .tolerance = settings.shedding_tolerance,
+                                                .seed = settings.seed});
+        }
+        throw std::invalid_argument(
+            "randomized shedding needs a reversible chain with stationary weights");
+    default:
+        return cut_time_scores(occupation, num::solve(factor, num::vec<real>(D.size(), 1.0)),
+                               num::inverse_diagonal(factor, D.size()));
+    }
+}
+
+template <typename State, detail::oracle<State> Rates>
+[[nodiscard]] num::vec<real> fresh_shedding_scores(const Rates &rates, const array<State> &states,
+                                                   const array<std::pair<State, real>> &entrances,
+                                                   const sweep_settings &settings) {
+    subnetwork<State> D = make_subnetwork(rates, states);
+    const num::vec<real> rho = entrance_measure(D, entrances);
+    const shedding_rule rule = resolved_shedding_rule<State>(rates, settings);
+    if (rule == shedding_rule::randomized) {
+        if constexpr (reversible_oracle<Rates, State>) {
+            num::vec<real> h(D.size(), 0.0);
+            for (idx i = 0; i < D.size(); ++i)
+                h[i] = std::sqrt(rates.stationary_weight(D.state(i)));
+            return approximate_cut_time_scores(D, rho, h,
+                                               {.preconditioner = num::ac2,
+                                                .probes = settings.shedding_probes,
+                                                .lanczos_steps = settings.shedding_lanczos_steps,
+                                                .tolerance = settings.shedding_tolerance,
+                                                .seed = settings.seed});
+        }
+        throw std::invalid_argument(
+            "randomized shedding needs a reversible chain with stationary weights");
+    }
+    auto factor = num::lu(D.matrix(), num::sparse);
+    const num::vec<real> occupation = occupation_times(factor, rho);
+    if (rule == shedding_rule::expected_visits)
+        return expected_visit_scores(D.total_rates(), occupation, rho);
+    return cut_time_scores(occupation, num::solve(factor, num::vec<real>(D.size(), 1.0)),
+                           num::inverse_diagonal(factor, D.size()));
+}
+
+// Reindex scores retained from the last sweep; a new state scores zero.
 template <typename State>
-[[nodiscard]] num::vec<real>
-last_visit_scores(const subnetwork<State> &previous, const num::vec<real> &u,
-                  const array<std::pair<State, real>> &entrances, const array<State> &states) {
-    num::vec<real> score = expected_visit_scores(previous.total_rates(), u,
-                                                 entrance_measure(previous, entrances));
+[[nodiscard]] num::vec<real> retained_scores(const subnetwork<State> &previous,
+                                             view<const real> previous_score,
+                                             const array<State> &states) {
     num::vec<real> result(states.size(), 0.0);
     for (idx i = 0; i < states.size(); ++i) {
         if (const auto j = previous.find(states[i])) {
-            result[i] = score[*j];
+            result[i] = previous_score[*j];
         }
     }
     return result;
@@ -117,9 +171,9 @@ last_visit_scores(const subnetwork<State> &previous, const num::vec<real> &u,
 template <typename State, detail::oracle<State> Rates>
 [[nodiscard]] auto capacity_selection(const Rates &rates, const sweep_settings &settings,
                                       bool keep_last = true) {
-    return [&rates, settings, keep_last, last_entrances = array<std::pair<State, real>>{}](
-               const array<std::pair<State, real>> &entrances, const subnetwork<State> *previous,
-               const num::vec<real> *u) mutable {
+    return [&rates, settings, keep_last](const array<std::pair<State, real>> &entrances,
+                                         const subnetwork<State> *previous,
+                                         const num::vec<real> *previous_score) {
         array<State> states;
         if (keep_last && previous) {
             states.assign(previous->states().begin(), previous->states().end());
@@ -137,9 +191,9 @@ template <typename State, detail::oracle<State> Rates>
             }
         }
         if (states.size() > settings.capacity) {
-            num::vec<real> score = grown || !previous || !keep_last
-                                       ? fresh_visit_scores(rates, states, entrances)
-                                       : last_visit_scores(*previous, *u, last_entrances, states);
+            num::vec<real> score = grown || !previous || !previous_score || !keep_last
+                                       ? fresh_shedding_scores(rates, states, entrances, settings)
+                                       : retained_scores(*previous, *previous_score, states);
             array<idx> levels;
             if constexpr (leveled_oracle<Rates, State>) {
                 if (settings.shed_by_level) {
@@ -150,7 +204,6 @@ template <typename State, detail::oracle<State> Rates>
             }
             shed(states, score, entrances, states.size() - settings.capacity, levels);
         }
-        last_entrances = entrances;
         return states;
     };
 }

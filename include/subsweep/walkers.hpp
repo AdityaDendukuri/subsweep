@@ -8,6 +8,7 @@
 #include "subsweep/selection.hpp"
 #include "subsweep/sweep.hpp"
 #include <algorithm>
+#include <chrono>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -42,12 +43,25 @@ struct walker_sweep_result {
     array<State> states;
 };
 
-template <typename State, detail::oracle<State> Rates, typename SelectD, typename ComputeZ>
+struct walker_sweep_profile {
+    idx walkers = 0;
+    idx entrances = 0;
+    idx states = 0;
+    idx changed_states = 0;
+    bool factor_reused = false;
+    real selection_seconds = 0.0;
+    real factor_seconds = 0.0;
+    real propagation_seconds = 0.0;
+};
+
+template <typename State, detail::oracle<State> Rates, typename SelectD, typename ComputeZ,
+          typename ComputeScore>
 [[nodiscard]] walker_sweep_result<State>
 sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_time,
-              SelectD select_D, ComputeZ compute_Z, idx sweep_limit, unsigned seed,
-              bool keep_subnetworks = false,
-              boundary_sampling sampling = boundary_sampling::standard) {
+              SelectD select_D, ComputeZ compute_Z, ComputeScore compute_score, idx sweep_limit,
+              unsigned seed, bool keep_subnetworks = false,
+              boundary_sampling sampling = boundary_sampling::standard,
+              array<walker_sweep_profile> *profile = nullptr) {
     if (walkers == 0 || !(final_time > 0.0)) {
         throw std::invalid_argument("walker subsweep needs walkers and a positive final time");
     }
@@ -72,6 +86,7 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
     subnetwork<State> D;
     std::optional<factor> Z;
     num::vec<real> u;
+    num::vec<real> selection_score;
     while (true) {
         array<idx> active = num::filter(walkers, [&](idx walker) {
             bool before_final_time = time[walker] < final_time;
@@ -91,10 +106,21 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
             entrances.push_back({entrance[k], static_cast<real>(walkers_at_k) / active.size()});
         }
 
+        using clock = std::chrono::steady_clock;
         const subnetwork<State> *previous_D = D.size() ? &D : nullptr;
-        const num::vec<real> *previous_u = u.size() ? &u : nullptr;
-        update_subnetwork(D, select_D(entrances, previous_D, previous_u), rates);
+        const num::vec<real> *previous_score = selection_score.size() ? &selection_score : nullptr;
+        const auto selection_start = profile ? clock::now() : clock::time_point{};
+        update_subnetwork(D, select_D(entrances, previous_D, previous_score), rates);
+        const auto selection_stop = profile ? clock::now() : clock::time_point{};
+        const idx changed_states = D.changed().size();
+        const auto factor_start = profile ? clock::now() : clock::time_point{};
         update_factor(Z, D, compute_Z);
+        const auto factor_stop = profile ? clock::now() : clock::time_point{};
+        const bool factor_reused = [&] {
+            if constexpr (requires { Z->reused(); })
+                return Z->reused();
+            return false;
+        }();
         if (keep_subnetworks) {
             sequence.R.push_back(D.matrix());
             array<idx> &global = sequence.global_state.emplace_back();
@@ -107,6 +133,7 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
             }
         }
 
+        const auto propagation_start = profile ? clock::now() : clock::time_point{};
         num::vec<real> w = D.exit_rates();
         num::mat<real> U, V;
         array<num::vec<real>> last_interior_probabilities;
@@ -146,6 +173,8 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
                 last_interior_probabilities.push_back(last_interior_law(Z_row, w));
             }
         }
+        selection_score =
+            compute_score(D, entrance_measure(D, entrances), u, static_cast<const factor &>(*Z));
 
         for (idx a = 0; a < active.size(); ++a) {
             idx walker = active[a];
@@ -177,6 +206,20 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
             trajectories[walker].times.push_back(time[walker]);
             trajectories[walker].states.push_back(current[walker]);
         }
+        if (profile) {
+            const auto propagation_stop = clock::now();
+            profile->push_back(
+                {.walkers = active.size(),
+                 .entrances = entrance.size(),
+                 .states = D.size(),
+                 .changed_states = changed_states,
+                 .factor_reused = factor_reused,
+                 .selection_seconds =
+                     std::chrono::duration<real>(selection_stop - selection_start).count(),
+                 .factor_seconds = std::chrono::duration<real>(factor_stop - factor_start).count(),
+                 .propagation_seconds =
+                     std::chrono::duration<real>(propagation_stop - propagation_start).count()});
+        }
     }
 
     // close each trajectory that stopped before the final time without reaching the limit
@@ -191,14 +234,51 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
 
 // Retain `walkers` individual state sequences from `initial` until `final_time`.
 template <typename State, detail::oracle<State> Rates>
-[[nodiscard]] walker_sweep_result<State> subsweep_walkers(const Rates &rates, const State &initial,
-                                                          idx walkers, real final_time,
-                                                          const sweep_settings &settings = {}) {
+[[nodiscard]] walker_sweep_result<State>
+subsweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_time,
+                 const sweep_settings &settings = {},
+                 array<walker_sweep_profile> *profile = nullptr) {
     return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
+        auto factor = [&](const auto &D, auto previous) {
+            return compute_Z(D, settings.reuse_factor ? previous : nullptr);
+        };
+        auto score = [&](const auto &D, const auto &rho, const auto &u, const auto &Z) {
+            return shedding_scores(rates, D, rho, u, Z, settings);
+        };
         return sweep_walkers(rates, initial, walkers, final_time,
-                             capacity_selection<State>(rates, settings), compute_Z,
+                             capacity_selection<State>(rates, settings), factor, score,
                              settings.sweep_limit, settings.seed, settings.keep_subnetworks,
-                             settings.sampling);
+                             settings.sampling, profile);
+    });
+}
+
+// Begin with a supplied finite subnetwork, then select later subnetworks from
+// the walkers' sampled entrances using `settings`.
+template <typename State, detail::oracle<State> Rates>
+[[nodiscard]] walker_sweep_result<State>
+subsweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_time,
+                 array<State> initial_subnetwork, const sweep_settings &settings = {},
+                 array<walker_sweep_profile> *profile = nullptr) {
+    auto select_D = [select = capacity_selection<State>(rates, settings),
+                     initial_subnetwork = std::move(initial_subnetwork), first = true](
+                        const array<std::pair<State, real>> &entrances,
+                        const subnetwork<State> *previous, const num::vec<real> *u) mutable {
+        if (first) {
+            first = false;
+            return std::move(initial_subnetwork);
+        }
+        return select(entrances, previous, u);
+    };
+    return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
+        auto factor = [&](const auto &D, auto previous) {
+            return compute_Z(D, settings.reuse_factor ? previous : nullptr);
+        };
+        auto score = [&](const auto &D, const auto &rho, const auto &u, const auto &Z) {
+            return shedding_scores(rates, D, rho, u, Z, settings);
+        };
+        return sweep_walkers(rates, initial, walkers, final_time, select_D, factor, score,
+                             settings.sweep_limit, settings.seed, settings.keep_subnetworks,
+                             settings.sampling, profile);
     });
 }
 

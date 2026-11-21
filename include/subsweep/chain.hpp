@@ -94,10 +94,10 @@ concept leveled_oracle =
     {rates.level(x)}->std::convertible_to<idx>;
 };
 
-// a leveled reversible chain with a positive stationary weight
+// a reversible chain with a positive stationary weight
 template <typename Rates, typename State>
 concept reversible_oracle =
-    leveled_oracle<Rates, State> && requires(const Rates &rates, const State &x) {
+    detail::oracle<Rates, State> && requires(const Rates &rates, const State &x) {
     {rates.stationary_weight(x)}->std::convertible_to<real>;
 };
 

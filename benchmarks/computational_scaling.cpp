@@ -43,8 +43,11 @@ run_result run(idx capacity, bool reuse, unsigned seed) {
     };
 
     const auto start = std::chrono::steady_clock::now();
+    auto score = [&](const auto &D, const auto &rho, const auto &u, const auto &Z) {
+        return shedding_scores(rates, D, rho, u, Z, settings);
+    };
     auto result = sweep_walkers(rates, oregonator_initial, 1, std::numeric_limits<real>::infinity(),
-                                capacity_selection<state<3>>(rates, settings), block_factor,
+                                capacity_selection<state<3>>(rates, settings), block_factor, score,
                                 sweep_count, seed);
     const real seconds =
         std::chrono::duration<real>(std::chrono::steady_clock::now() - start).count();
