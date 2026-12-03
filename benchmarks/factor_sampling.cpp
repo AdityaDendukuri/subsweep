@@ -264,7 +264,7 @@ int main(int argc, char **argv) {
                     completed += trajectory.sweeps();
                 last_count.assign(1, completed);
             },
-            config.value("factor_repeats", 3));
+            config.value("factor_repeats", 15));
 
         walker_values.push_back(static_cast<real>(walkers));
         shared_per_walker.push_back(shared / static_cast<real>(walkers));
