@@ -244,7 +244,7 @@ int main(int argc, char **argv) {
     omp_set_num_threads(1);
     array<real> walker_values, shared_per_walker;
     sweep_settings end_to_end{.capacity = 120,
-                              .depth = 2,
+                              .depth = 0,
                               .negligible_rate = 1e-6,
                               .regime = regime::block,
                               .sampling = boundary_sampling::lu,
