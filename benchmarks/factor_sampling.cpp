@@ -250,6 +250,15 @@ int main(int argc, char **argv) {
                               .sampling = boundary_sampling::lu,
                               .seed = 900,
                               .sweep_limit = config.value<idx>("factor_sweeps", 12)};
+    const auto initial = oregonator_initial_state();
+    array<state<3>> initial_subnetwork;
+    const array<std::pair<state<3>, real>> initial_entrances{{initial, 1.0}};
+    grow(rates, initial_subnetwork, initial_entrances, static_cast<int>(end_to_end.capacity),
+         end_to_end.capacity, end_to_end.negligible_rate);
+    if (initial_subnetwork.size() < end_to_end.capacity)
+        throw std::runtime_error("initial subnetwork did not reach capacity");
+    initial_subnetwork.resize(end_to_end.capacity);
+
     idx maximum_walkers = config.value("factor_max_walkers", 4096);
     for (std::size_t count : powers_of_two(1, maximum_walkers)) {
         idx walkers = static_cast<idx>(count);
@@ -257,8 +266,9 @@ int main(int argc, char **argv) {
             [&](idx repeat) {
                 auto settings = end_to_end;
                 settings.seed += static_cast<unsigned>(repeat * walkers);
-                auto result = subsweep_walkers(rates, oregonator_initial_state(), walkers,
-                                               std::numeric_limits<real>::infinity(), settings);
+                auto result = subsweep_walkers(rates, initial, walkers,
+                                               std::numeric_limits<real>::infinity(),
+                                               initial_subnetwork, settings);
                 idx completed = 0;
                 for (const auto &trajectory : result.trajectories)
                     completed += trajectory.sweeps();
