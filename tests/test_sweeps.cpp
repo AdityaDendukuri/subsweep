@@ -164,7 +164,7 @@ int main() {
     num::vec<real> a(resampled.transforms.front().R.n_rows(), 0.0);
     a[resampled.initial_row] = 1.0;
     for (idx r = 0; r + 1 < resampled.transforms.size(); ++r) {
-        auto Z = num::lu(num::transpose(resampled.transforms[r].R), num::sparse);
+        auto Z = sparse_lu(num::transpose(resampled.transforms[r].R));
         num::vec<real> x = num::solve(Z, a);
         const num::spmat &T = resampled.transforms[r].T;
         a = num::vec<real>(T.n_rows(), 0.0);

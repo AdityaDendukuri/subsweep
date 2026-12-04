@@ -39,11 +39,15 @@ int main() {
     for (real t : times)
         contours.push_back(num::real_talbot_contour(t, 24));
     const auto batch = inverse_laplace_batch(composed, 0, contours);
+    const auto sparse = inverse_laplace_batch(composed, 0, contours, {.dense_limit = 0});
     for (idx i = 0; i < times.size(); ++i) {
         check::close(batch[i][0][0], std::exp(-2.0 * times[i]),
                      "Batched Laplace reconstruction: first sweep", 1e-10);
         check::close(batch[i][1][0], std::exp(-2.0 * times[i]) - std::exp(-5.0 * times[i]),
                      "Batched Laplace reconstruction: transferred second sweep", 1e-10);
+        for (idx sweep = 0; sweep < composed.size(); ++sweep)
+            check::close(sparse[i][sweep][0], batch[i][sweep][0],
+                         "KLU and Hessenberg agree across contours", 1e-10);
     }
 
     return check::report("Laplace reconstruction");

@@ -118,7 +118,7 @@ template <typename State, detail::oracle<State> Rates, typename Solver>
             "randomized shedding needs a reversible chain with stationary weights");
     default:
         return cut_time_scores(occupation, num::solve(factor, num::vec<real>(D.size(), 1.0)),
-                               num::inverse_diagonal(factor, D.size()));
+                               num::inverse_diagonal(factor));
     }
 }
 
@@ -144,12 +144,12 @@ template <typename State, detail::oracle<State> Rates>
         throw std::invalid_argument(
             "randomized shedding needs a reversible chain with stationary weights");
     }
-    auto factor = num::lu(D.matrix(), num::sparse);
+    auto factor = sparse_lu(D.matrix());
     const num::vec<real> occupation = occupation_times(factor, rho);
     if (rule == shedding_rule::expected_visits)
         return expected_visit_scores(D.total_rates(), occupation, rho);
     return cut_time_scores(occupation, num::solve(factor, num::vec<real>(D.size(), 1.0)),
-                           num::inverse_diagonal(factor, D.size()));
+                           num::inverse_diagonal(factor));
 }
 
 // Reindex scores retained from the last sweep; a new state scores zero.

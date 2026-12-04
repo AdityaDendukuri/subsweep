@@ -312,7 +312,7 @@ template <typename State>
         const num::spmat &R = sequence.R[k];
         const idx n = R.n_rows();
         // z = R^{-1} e_j and d = z_i for each visit
-        auto Z = num::lu(R, num::sparse);
+        auto Z = sparse_lu(R);
         array<num::vec<real>> z;
         array<real> d;
         for (auto [walker, r] : visits[k]) {
@@ -322,15 +322,15 @@ template <typename State>
             d.push_back(z.back()[walkers[walker].i[r]]);
         }
         // q = (sI + R^T)^{-1} e_i, the resolvent of -R^T at each node
-        num::auto_resolvent resolvent(num::scaled(num::transpose(R), -1.0));
+        const resolvent local_resolvent(num::scaled(num::transpose(R), -1.0));
         for (idx node = 0; node < nodes.size(); ++node) {
             const auto &[s, weight] = nodes[node];
-            const auto F = num::shift(resolvent, s);
+            const auto F = local_resolvent.factor(s);
             for (idx v = 0; v < visits[k].size(); ++v) {
                 auto [walker, r] = visits[k][v];
                 num::vec<num::cplx> e_i(n, 0.0), q;
                 e_i[walkers[walker].i[r]] = 1.0;
-                num::solve(F, e_i, q);
+                solve(F, e_i, q);
                 num::cplx before = g[walker][node];
                 for (idx x = 0; x < n; ++x) {
                     num::cplx F = q[x] * z[v][x] / d[v];

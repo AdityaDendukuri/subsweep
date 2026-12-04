@@ -10,11 +10,12 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-add_library(subsweep INTERFACE)
+add_library(subsweep STATIC)
 add_library(subsweep::subsweep ALIAS subsweep)
+set_target_properties(subsweep PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 target_include_directories(subsweep
-  INTERFACE
+  PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
 )
@@ -29,12 +30,17 @@ if(NOT EXISTS "${SUBSWEEP_NUMERICS_DIR}/CMakeLists.txt")
 endif()
 FetchContent_Declare(numerics SOURCE_DIR "${SUBSWEEP_NUMERICS_DIR}")
 FetchContent_MakeAvailable(numerics)
-target_link_libraries(subsweep INTERFACE numerics::numerics)
+target_link_libraries(subsweep PUBLIC numerics::numerics)
+add_subdirectory(ext/suitesparse)
 
 include(CTest)
 option(SUBSWEEP_BUILD_BENCHMARKS "Build the benchmarks" OFF)
 option(SUBSWEEP_BUILD_EXAMPLES "Build the small user examples" OFF)
 option(SUBSWEEP_BUILD_VALIDATION "Build the statistical validation programs" OFF)
+
+if(SUBSWEEP_BUILD_BENCHMARKS OR (BUILD_TESTING AND SUBSWEEP_BUILD_VALIDATION))
+  add_subdirectory(ext/json)
+endif()
 
 if(BUILD_TESTING)
   add_subdirectory(tests)

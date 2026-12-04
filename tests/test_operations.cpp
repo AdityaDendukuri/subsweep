@@ -76,7 +76,7 @@ void test_three_factorizations_have_the_same_rows() {
         levels.push_back(idx(x[0]));
     }
     auto block = num::lu(D.matrix(), num::blocks(levels));
-    auto sparse = num::lu(D.matrix(), num::sparse);
+    auto sparse = sparse_lu(D.matrix());
     num::vec<real> expected = num::solve(num::transpose(dense), e_i);
     num::vec<real> by_block = num::solve(num::transpose(block), e_i);
     num::vec<real> by_sparse = num::solve(num::transpose(sparse), e_i);
@@ -94,7 +94,7 @@ void test_sparse_cut_time_scores_use_probes() {
 
     auto dense = num::cholesky(num::assume_spd(num::dense(D.matrix())));
     num::vec<real> exact =
-        exact_cut_time_scores(D, rho, dense, num::inverse_diagonal(dense, D.size()));
+        exact_cut_time_scores(D, rho, dense, num::inverse_diagonal(dense));
     check::that(exact.size() == D.size(), "cut time: exact operation returns one score per state");
 
     num::vec<real> score = approximate_cut_time_scores(D, rho,

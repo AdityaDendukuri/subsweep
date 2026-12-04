@@ -3,6 +3,7 @@
 
 #include "linear/factorization/factor.hpp"
 #include "linear/factorization/reuse.hpp"
+#include "subsweep/klu.hpp"
 #include "subsweep/subnetwork.hpp"
 #include <cmath>
 #include <cstddef>
@@ -131,7 +132,7 @@ decltype(auto) with_regime(regime chosen, const Rates &rates, Run &&run) {
         }
     default:
         return run(
-            [](const subnetwork<State> &D, auto) { return num::lu(D.matrix(), num::sparse); });
+            [](const subnetwork<State> &D, auto) { return sparse_lu(D.matrix()); });
     }
 }
 

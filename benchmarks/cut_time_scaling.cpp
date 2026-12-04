@@ -215,7 +215,7 @@ timing_summary time_dense_updates(const array<update_case> &cases, bool woodbury
                 num::sparse_diagonal_similarity(sample.base, inverse_base_h);
             const num::mat<real> base_matrix = num::dense(base_symmetric);
             const auto base = num::cholesky(num::assume_spd(base_matrix));
-            const num::vec<real> base_diagonal = num::inverse_diagonal(base, sample.base.n_rows());
+            const num::vec<real> base_diagonal = num::inverse_diagonal(base);
             const auto start = std::chrono::steady_clock::now();
             num::vec<real> inverse_current_h(sample.current_h.size(), 0.0);
             for (idx i = 0; i < inverse_current_h.size(); ++i)

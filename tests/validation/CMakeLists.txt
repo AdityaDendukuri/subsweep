@@ -1,7 +1,7 @@
 function(subsweep_validation name)
   set(subsweep_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/../..")
   add_executable(validate_${name} ${name}.cpp)
-  target_link_libraries(validate_${name} PRIVATE subsweep numerics::io ${ARGN})
+  target_link_libraries(validate_${name} PRIVATE subsweep subsweep::io ${ARGN})
   target_include_directories(validate_${name} PRIVATE ${subsweep_source_dir}
                                                         ${subsweep_source_dir}/examples)
   add_test(NAME validate_${name} COMMAND validate_${name})

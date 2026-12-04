@@ -3,7 +3,7 @@
 
 #include "container/vector.hpp"
 #include "core/types.hpp"
-#include "linear/solvers/auto_resolvent.hpp"
+#include "subsweep/klu.hpp"
 #include "linear/sparse/sparse.hpp"
 #include "quadrature/talbot.hpp"
 #include <algorithm>
@@ -45,7 +45,7 @@ struct sweep_transform {
 [[nodiscard]] inline num::array<num::array<num::vec<real>>>
 inverse_laplace_batch(num::view<const sweep_transform> transforms, num::idx initial_row,
                       num::view<const num::array<num::contour_node>> contours,
-                      num::auto_resolvent_options options = {}) {
+                      resolvent_options options = {}) {
     if (transforms.empty() || contours.empty() || initial_row >= transforms.front().R.n_rows()) {
         throw std::invalid_argument(
             "Laplace reconstruction needs transforms, contours, and an initial row");
@@ -56,7 +56,7 @@ inverse_laplace_batch(num::view<const sweep_transform> transforms, num::idx init
     }
 
     // The resolvent of -R_k^T for each subnetwork. Its symbolic analysis is shared by all nodes.
-    num::array<num::auto_resolvent> resolvent;
+    num::array<resolvent> resolvents;
     num::array<num::vec<real>> result_template;
     for (num::idx k = 0; k < transforms.size(); ++k) {
         const auto &[R, T] = transforms[k];
@@ -67,7 +67,7 @@ inverse_laplace_batch(num::view<const sweep_transform> transforms, num::idx init
             (T.n_rows() != transforms[k + 1].R.n_rows() || T.n_cols() != R.n_rows())) {
             throw std::invalid_argument("T must map one sweep to the next");
         }
-        resolvent.emplace_back(num::scaled(num::transpose(R), -1.0), options);
+        resolvents.emplace_back(num::scaled(num::transpose(R), -1.0), options);
         result_template.emplace_back(R.n_rows(), 0.0);
     }
 
@@ -78,7 +78,7 @@ inverse_laplace_batch(num::view<const sweep_transform> transforms, num::idx init
         a[initial_row] = 1.0;
         for (num::idx k = 0; k < transforms.size(); ++k) {
             num::vec<num::cplx> x;
-            num::solve(num::shift(resolvent[k], s), a, x);
+            solve(resolvents[k].factor(s), a, x);
             for (num::idx i = 0; i < x.size(); ++i) {
                 local[k][i] = (weight * x[i]).real();
             }
@@ -138,7 +138,7 @@ inverse_laplace_batch(num::view<const sweep_transform> transforms, num::idx init
 [[nodiscard]] inline num::array<num::vec<real>>
 inverse_laplace(num::view<const sweep_transform> transforms, num::idx initial_row,
                 num::view<const num::contour_node> nodes,
-                num::auto_resolvent_options options = {}) {
+                resolvent_options options = {}) {
     num::array<num::array<num::contour_node>> contours;
     contours.emplace_back(nodes.begin(), nodes.end());
     return std::move(inverse_laplace_batch(transforms, initial_row, contours, options).front());
