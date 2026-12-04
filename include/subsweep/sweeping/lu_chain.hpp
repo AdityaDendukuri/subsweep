@@ -1,8 +1,10 @@
 // sample X_{tau-} by walking through triangular M-matrix factors
 #pragma once
 
+#include "kernel/dense.hpp"
 #include "linear/factorization/cholesky.hpp"
 #include "linear/factorization/lu.hpp"
+#include "linear/matrix_utils.hpp"
 #include "stochastic/categorical.hpp"
 #include "subsweep/sweeping/first_exit.hpp"
 #include <algorithm>
@@ -351,65 +353,17 @@ sample_boundary_counts(const Rates &rates, const subnetwork<State> &D, view<cons
     return sample_first_exterior_counts(rates, D, last_interior, random);
 }
 
-namespace detail {
-
-// x with L x = b, for the unit lower factor of a packed LU; `transpose` solves L^T x = b
-inline num::vec<real> unit_lower_solve(const num::mat<real> &LU, num::vec<real> x, bool transpose) {
-    idx n = LU.rows();
-    if (!transpose) {
-        for (idx r = 0; r < n; ++r) {
-            for (idx k = 0; k < r; ++k) {
-                x[r] -= LU(r, k) * x[k];
-            }
-        }
-    } else {
-        for (idx r = n; r-- > 0;) {
-            for (idx k = r + 1; k < n; ++k) {
-                x[r] -= LU(k, r) * x[k];
-            }
-        }
-    }
-    return x;
-}
-
-// x with U x = b, for the upper factor of a packed LU; `transpose` solves U^T x = b
-inline num::vec<real> upper_solve(const num::mat<real> &LU, num::vec<real> x, bool transpose) {
-    idx n = LU.rows();
-    if (!transpose) {
-        for (idx r = n; r-- > 0;) {
-            for (idx k = r + 1; k < n; ++k) {
-                x[r] -= LU(r, k) * x[k];
-            }
-            x[r] /= LU(r, r);
-        }
-    } else {
-        for (idx r = 0; r < n; ++r) {
-            for (idx k = 0; k < r; ++k) {
-                x[r] -= LU(k, r) * x[k];
-            }
-            x[r] /= LU(r, r);
-        }
-    }
-    return x;
-}
-
-inline num::vec<real> unit_vector(idx n, idx k) {
-    num::vec<real> e(n, 0.0);
-    e[k] = 1.0;
-    return e;
-}
-
-} // namespace detail
-
 // T^up_il = -d/ds log[U_s^{-1}]_il at s = 0, for R + sI = L_s U_s with L_s unit
 // lower. With X = L^{-1} U^{-1}, T^up_il = sum_{k<=l} (U^{-1})_ik X_kl / (U^{-1})_il
 [[nodiscard]] inline real u_chain_duration_contribution(const num::lu_result<real> &LU, idx i,
                                                         idx l) {
     const num::mat<real> &F = LU.LU;
     idx n = LU.size();
-    num::vec<real> U_row = detail::upper_solve(F, detail::unit_vector(n, i), true);
-    num::vec<real> U_column = detail::upper_solve(F, detail::unit_vector(n, l), false);
-    num::vec<real> X_column = detail::unit_lower_solve(F, U_column, false);
+    num::vec<real> U_row = num::unit_vector(n, i);
+    num::kernel::trsm_upper_transpose_inplace(U_row.data(), 1, F.data(), n, n, 1);
+    num::vec<real> X_column = num::unit_vector(n, l);
+    num::kernel::trsm_upper_inplace(X_column.data(), 1, F.data(), n, n, 1);
+    num::kernel::trsm_unit_lower_inplace(X_column.data(), 1, F.data(), n, n, 1);
     real sum = 0.0;
     for (idx k = 0; k <= l; ++k) {
         sum += U_row[k] * X_column[k];
@@ -423,9 +377,11 @@ inline num::vec<real> unit_vector(idx n, idx k) {
                                                         idx j) {
     const num::mat<real> &F = LU.LU;
     idx n = LU.size();
-    num::vec<real> X_row =
-        detail::upper_solve(F, detail::unit_lower_solve(F, detail::unit_vector(n, l), true), true);
-    num::vec<real> L_column = detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
+    num::vec<real> X_row = num::unit_vector(n, l);
+    num::kernel::trsm_unit_lower_transpose_inplace(X_row.data(), 1, F.data(), n, n, 1);
+    num::kernel::trsm_upper_transpose_inplace(X_row.data(), 1, F.data(), n, n, 1);
+    num::vec<real> L_column = num::unit_vector(n, j);
+    num::kernel::trsm_unit_lower_inplace(L_column.data(), 1, F.data(), n, n, 1);
     real sum = 0.0;
     for (idx k = 0; k < l; ++k) {
         sum += X_row[k] * L_column[k];
@@ -439,8 +395,10 @@ inline num::vec<real> unit_vector(idx n, idx k) {
                                                               idx j) {
     const num::mat<real> &F = LU.LU;
     idx n = LU.size();
-    num::vec<real> U_row = detail::upper_solve(F, detail::unit_vector(n, i), true);
-    num::vec<real> L_column = detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
+    num::vec<real> U_row = num::unit_vector(n, i);
+    num::kernel::trsm_upper_transpose_inplace(U_row.data(), 1, F.data(), n, n, 1);
+    num::vec<real> L_column = num::unit_vector(n, j);
+    num::kernel::trsm_unit_lower_inplace(L_column.data(), 1, F.data(), n, n, 1);
     real Z_ij = 0.0, sum = 0.0;
     for (idx l = std::max(i, j); l < n; ++l) {
         real weight = U_row[l] * L_column[l];

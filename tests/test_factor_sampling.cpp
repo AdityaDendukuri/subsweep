@@ -1,6 +1,8 @@
 // exact LU and Cholesky sampling of the last state before exit
 
 #include "check.hpp"
+#include "kernel/dense.hpp"
+#include "linear/matrix_utils.hpp"
 #include <limits>
 #include <subsweep.hpp>
 
@@ -61,8 +63,7 @@ void compare_samples(const num::spmat &R, const Factor &factor, const char *name
     num::vec<real> w = exit_rates(R);
     factor_sampler sampler(factor, w);
 
-    num::vec<real> e_i(n, 0.0);
-    e_i[entrance] = 1.0;
+    auto e_i = num::unit_vector(n, entrance);
     num::vec<real> Z_i(n, 0.0);
     num::solve(num::transpose(factor), e_i, Z_i);
     num::vec<real> expected = last_interior_law(Z_i, w);
@@ -104,8 +105,7 @@ void check_exit_times_from_factors(const num::spmat &R, const num::lu_result<rea
     num::vec<real> w = exit_rates(R);
     const num::mat<real> &F = LU.LU;
     for (idx i = 0; i < n; ++i) {
-        num::vec<real> e_i(n, 0.0);
-        e_i[i] = 1.0;
+        auto e_i = num::unit_vector(n, i);
         num::vec<real> Z_i = num::solve(num::transpose(LU), e_i);
         num::vec<real> Z2_i = num::solve(num::transpose(LU), Z_i);
         for (idx j = 0; j < n; ++j) {
@@ -124,10 +124,12 @@ void check_exit_times_from_factors(const num::spmat &R, const num::lu_result<rea
         idx j = sampler.sample_l_chain_exit(l, random);
         count(l, j) += 1.0;
     }
-    num::vec<real> U_row = detail::upper_solve(F, detail::unit_vector(n, entrance), true);
+    num::vec<real> U_row = num::unit_vector(n, entrance);
+    num::kernel::trsm_upper_transpose_inplace(U_row.data(), 1, F.data(), n, n, 1);
     for (idx l = entrance; l < n; ++l) {
         for (idx j = 0; j <= l; ++j) {
-            num::vec<real> L_column = detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
+            num::vec<real> L_column = num::unit_vector(n, j);
+            num::kernel::trsm_unit_lower_inplace(L_column.data(), 1, F.data(), n, n, 1);
             check::close(count(l, j) / draws, U_row[l] * L_column[l] * w[j],
                          "two stages: (l, j) follows (U^{-1})_il (L^{-1})_lj w_j", 5e-3);
         }
@@ -147,8 +149,7 @@ void check_exit_times_from_factors(const num::spmat &R, const num::lu_result<rea
             result.duration_contribution * result.duration_contribution;
     }
 
-    num::vec<real> e_i(n, 0.0);
-    e_i[entrance] = 1.0;
+    auto e_i = num::unit_vector(n, entrance);
     num::vec<real> Z_i = num::solve(num::transpose(LU), e_i);
     num::vec<real> Z2_i = num::solve(num::transpose(LU), Z_i);
     for (idx j = 0; j < n; ++j) {
