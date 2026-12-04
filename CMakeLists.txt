@@ -26,12 +26,12 @@ set(SUBSWEEP_NUMERICS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ext/numerics"
     CACHE PATH "numerics source tree")
 if(NOT EXISTS "${SUBSWEEP_NUMERICS_DIR}/CMakeLists.txt")
   message(FATAL_ERROR "numerics was not found at ${SUBSWEEP_NUMERICS_DIR}. "
-                      "Run `git submodule update --init`, or set SUBSWEEP_NUMERICS_DIR.")
+                      "Run `git submodule update --init ext/numerics`, or set SUBSWEEP_NUMERICS_DIR.")
 endif()
 FetchContent_Declare(numerics SOURCE_DIR "${SUBSWEEP_NUMERICS_DIR}")
 FetchContent_MakeAvailable(numerics)
 target_link_libraries(subsweep PUBLIC numerics::numerics)
-add_subdirectory(ext/suitesparse)
+include(cmake/klu.cmake)
 
 include(CTest)
 option(SUBSWEEP_BUILD_BENCHMARKS "Build the benchmarks" OFF)
@@ -39,7 +39,7 @@ option(SUBSWEEP_BUILD_EXAMPLES "Build the small user examples" OFF)
 option(SUBSWEEP_BUILD_VALIDATION "Build the statistical validation programs" OFF)
 
 if(SUBSWEEP_BUILD_BENCHMARKS OR (BUILD_TESTING AND SUBSWEEP_BUILD_VALIDATION))
-  add_subdirectory(ext/json)
+  include(cmake/json.cmake)
 endif()
 
 if(BUILD_TESTING)

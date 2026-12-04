@@ -3,12 +3,12 @@
 Build the benchmark and validation executables from the repository root.
 
 ```sh
-git submodule update --init
+git submodule update --init ext/numerics ext/json
 cmake -S . -B build -DSUBSWEEP_BUILD_BENCHMARKS=ON -DSUBSWEEP_BUILD_VALIDATION=ON
 cmake --build build --parallel
 ```
 
-CMake uses an installed nlohmann/json package or downloads the pinned version. The programs in the cluster script accept a JSON configuration and write their results to the working directory. For example, run the Oregonator walker-count benchmark from the repository root.
+The benchmarks and validation programs use the pinned JSON submodule. The programs in the cluster script accept a JSON configuration and write their results to the working directory. For example, run the Oregonator walker-count benchmark from the repository root.
 
 ```sh
 ./build/benchmarks/factor_sampling benchmarks/config_cluster.json

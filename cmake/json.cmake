@@ -1,0 +1,12 @@
+if(NOT TARGET nlohmann_json::nlohmann_json)
+  set(subsweep_json_source "${CMAKE_CURRENT_LIST_DIR}/../ext/json")
+  if(NOT EXISTS "${subsweep_json_source}/CMakeLists.txt")
+    message(FATAL_ERROR "Initialize JSON with `git submodule update --init ext/json`.")
+  endif()
+  add_subdirectory("${subsweep_json_source}" "${CMAKE_CURRENT_BINARY_DIR}/json" EXCLUDE_FROM_ALL)
+endif()
+
+add_library(subsweep_io INTERFACE)
+add_library(subsweep::io ALIAS subsweep_io)
+target_include_directories(subsweep_io INTERFACE "${CMAKE_CURRENT_LIST_DIR}/../src")
+target_link_libraries(subsweep_io INTERFACE nlohmann_json::nlohmann_json)

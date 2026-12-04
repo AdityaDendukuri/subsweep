@@ -4,10 +4,10 @@ A C++ library for simulating continuous-time Markov chains by subnetwork sweepin
 
 ## Build and test
 
-Use a C++20 compiler, CMake 3.20 or newer, and SuiteSparse KLU. OpenMP and BLAS/LAPACK are used by the corresponding benchmark and solver paths.
+Use a C++20 compiler and CMake 3.20 or newer. The build uses installed SuiteSparse KLU. OpenMP and BLAS/LAPACK are used by the corresponding benchmark and solver paths.
 
 ```bash
-git submodule update --init
+git submodule update --init ext/numerics
 cmake -S . -B build
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure

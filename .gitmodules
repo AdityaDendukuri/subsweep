@@ -3,3 +3,7 @@
 	url = https://github.com/AdityaDendukuri/numerics.git
 	shallow = true
 	branch = main
+[submodule "ext/json"]
+	path = ext/json
+	url = https://github.com/nlohmann/json.git
+	shallow = true

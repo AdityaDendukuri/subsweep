@@ -8,7 +8,7 @@ include(FetchContent)
 set(NUMERICS_DIR "${CMAKE_CURRENT_LIST_DIR}/../ext/numerics" CACHE PATH "numerics source tree")
 FetchContent_Declare(numerics SOURCE_DIR "${NUMERICS_DIR}")
 FetchContent_MakeAvailable(numerics)
-add_subdirectory(../ext/json "${CMAKE_CURRENT_BINARY_DIR}/json")
+include(../cmake/json.cmake)
 
 foreach(name michaelis_menten oregonator committor factor_sampling)
   add_executable(${name} ${name}.cpp)
