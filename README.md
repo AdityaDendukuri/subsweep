@@ -1,31 +1,46 @@
 # Subsweep
 
 Subsweep is a C++ library for simulating continuous-time Markov chains, including
-stochastic chemical reaction networks. It groups states into small, adaptive
-subnetworks and samples the first exit from each one. This lets the simulation
-skip the many internal jumps a walker may make before leaving.
+stochastic chemical reaction networks. In each sweep, it selects a small
+subnetwork around the walkers’ current states and samples where they first
+exit. This skips the internal jumps that a simulator would otherwise follow
+one at a time.
 
 **Paper** · Aditya Dendukuri and Mark Fornace, *Subnetwork sweeping of continuous-time Markov chains*. arXiv link forthcoming.
 
-## Build and test
+## Quick start
 
-Use a C++20 compiler and CMake 3.20 or newer. The build uses installed SuiteSparse KLU. OpenMP and BLAS/LAPACK are used by the corresponding benchmark and solver paths.
+You’ll need a C++20 compiler, CMake 3.20 or newer, and an installed SuiteSparse KLU.
+OpenMP and BLAS/LAPACK support the corresponding solver and benchmark paths.
+From the repository root, build and run the
+[Oregonator example](examples/cme/oregonator_walkers.cpp), a model of an oscillating chemical reaction.
 
 ```bash
 git submodule update --init ext/numerics
-cmake -S . -B build
+cmake -S . -B build -DSUBSWEEP_BUILD_EXAMPLES=ON
 cmake --build build --parallel
+./build/examples/oregonator_walkers
 ctest --test-dir build --output-on-failure
 ```
 
-Set `SUBSWEEP_BUILD_EXAMPLES=ON` to build the programs in `examples/`. The [model definitions](examples/models/) include the systems used in the paper. The [benchmark instructions](benchmarks/README.md) cover the paper experiments and JSON output. The optional [gnuplot renderers](plot/README.md) have a separate build.
+The example follows eight walkers for up to five sweeps and prints each walker’s
+elapsed time and final molecule counts. It advances the clock by the conditional
+mean duration of each sweep.
+
+Find more [model definitions](examples/models/), [paper benchmarks](benchmarks/README.md),
+and [plotting instructions](plot/README.md).
 
 ## C++ interface
 
-```cpp
-#include <subsweep.hpp>
-using namespace subsweep;
-```
+Include `<subsweep.hpp>` and work in the `subsweep` namespace.
+
+1. **Define the model.** Use `reaction_network` for chemical reactions or supply a
+   rate oracle that describes transitions for your own state type.
+2. **Configure the sweep.** Set the maximum subnetwork size in `sweep_settings`.
+   The settings also control how the subnetwork grows and which solver to use.
+3. **Choose an output.** Use `subsweep_walkers` to follow individual trajectories.
+   Use `subsweep_population` to advance a population together, then
+   `reconstruct_density` to estimate its state distribution at a specified time.
 
 ## Rate oracle
 
