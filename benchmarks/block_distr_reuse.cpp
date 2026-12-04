@@ -99,7 +99,7 @@ int main(int argc, char **argv) {
     const num::low_rank_update delta =
         num::low_rank_difference(base_matrix, current_matrix, changed);
 
-    std::ofstream csv(argc > 3 ? argv[3] : "block_law_reuse.csv");
+    std::ofstream csv(argc > 3 ? argv[3] : "block_distr_reuse.csv");
     csv << "entrances,fresh_ms,reuse_ms,speedup\n";
     std::cout << "entrances  fresh_ms  reuse_ms  speedup\n";
     for (idx d : {idx{1}, idx{2}, idx{4}, idx{8}, idx{16}, idx{32}, idx{64}, idx{128}}) {

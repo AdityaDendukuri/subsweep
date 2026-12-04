@@ -170,7 +170,7 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
                 for (idx j = 0; j < D.size(); ++j) {
                     Z_row[j] = U(j, k);
                 }
-                last_interior_probabilities.push_back(last_interior_law(Z_row, w));
+                last_interior_probabilities.push_back(last_interior_distr(Z_row, w));
             }
         }
         selection_score =

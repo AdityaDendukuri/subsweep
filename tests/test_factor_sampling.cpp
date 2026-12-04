@@ -66,7 +66,7 @@ void compare_samples(const num::spmat &R, const Factor &factor, const char *name
     auto e_i = num::unit_vector(n, entrance);
     num::vec<real> Z_i(n, 0.0);
     num::solve(num::transpose(factor), e_i, Z_i);
-    num::vec<real> expected = last_interior_law(Z_i, w);
+    num::vec<real> expected = last_interior_distr(Z_i, w);
 
     num::rng individual_random(7), aggregate_random(11);
     array<idx> individual_count(n, 0);

@@ -90,7 +90,7 @@ result run(idx capacity, bool reuse) {
                 u[j] = U(j, 0);
             }
             num::vec<real> w = exit_rates(D.matrix());
-            num::vec<real> p = last_interior_law(u, w);
+            num::vec<real> p = last_interior_distr(u, w);
             const idx j = sample_last_interior_state(p, random);
             [[maybe_unused]] const real duration = V(j, 0) / U(j, 0);
             current = sample_first_exterior_state(rates, D, j, random);

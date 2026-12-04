@@ -8,7 +8,7 @@
 using namespace subsweep;
 using namespace fixtures;
 
-// Poisson with mean (up / down)(1 - e^{-down time}), the birth-death law from zero
+// Poisson with mean (up / down)(1 - e^{-down time}), the birth-death distribution from zero
 real poisson_density(int n, real up, real down, real time) {
     real mean = up / down * (1.0 - std::exp(-down * time));
     return std::exp(-mean + n * std::log(mean) - std::lgamma(n + 1.0));
@@ -46,7 +46,7 @@ int main() {
     check::close(limited[0].times.back(), 0.5,
                  "walker: sweep limit preserves the time actually reached");
 
-    // each boundary law of pure birth is one state, so resampling is exact
+    // each boundary distribution of pure birth is one state, so resampling is exact
     auto sequence = subsweep_population(rates, state<1>{0}, 3, one_state);
     check::that(sequence.sweeps() == 3, "population: requested sweeps are recorded");
 
@@ -154,10 +154,10 @@ int main() {
     };
     check::that(distance(many) < distance(few),
                 "population: more walkers improve the resampled density");
-    check::that(distance(many) < 2e-2, "population: a thousand walkers recover the Poisson law");
+    check::that(distance(many) < 2e-2, "population: a thousand walkers recover the Poisson distribution");
 
     // At zero frequency, every resampled transfer must reproduce a probability
-    // distribution rather than the exact boundary law restricted to sampled states.
+    // distribution rather than the exact boundary distribution restricted to sampled states.
     sweep_settings resampling_check{
         .capacity = 1, .regime = regime::sparse, .walkers = 10, .negligible_mass = 1e-12};
     auto resampled = subsweep_population(births_and_deaths, state<1>{0}, 20, resampling_check);
@@ -206,7 +206,7 @@ int main() {
         ordered_mass += walkers_p.probability[i];
     }
     check::close(ordered_mass, 1.0, "walker density: a long run keeps all the mass", 1e-6);
-    check::that(ordered_distance < 0.02, "walker density: a thousand walkers give the Poisson law");
+    check::that(ordered_distance < 0.02, "walker density: a thousand walkers give the Poisson distribution");
 
     return check::report("public sweep algorithms");
 }

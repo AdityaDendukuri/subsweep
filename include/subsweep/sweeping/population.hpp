@@ -55,7 +55,7 @@ sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD s
     num::vec<real> selection_score;
 
     for (idx sweep = 0; sweep < sweeps; ++sweep) {
-        // The entrances are the sampled boundary law of the preceding sweep.
+        // The entrances are the sampled boundary distribution of the preceding sweep.
         array<std::pair<State, real>> entrances;
         real total = 0.0;
         for (const auto &[state, mass] : rho) {
@@ -118,7 +118,7 @@ sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD s
             factor_sampler factors(LU, w);
             first_exterior = sample_boundary_counts(rates, D, rho_D, walkers, factors, random);
         } else {
-            num::vec<real> last_interior_probability = last_interior_law(u, w);
+            num::vec<real> last_interior_probability = last_interior_distr(u, w);
             array<idx> last_interior =
                 sample_last_interior_counts(last_interior_probability, walkers, random);
             first_exterior = sample_first_exterior_counts(rates, D, last_interior, random);

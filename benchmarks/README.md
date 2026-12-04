@@ -20,11 +20,11 @@ The DNA experiments use `laplacians/cs-medium.json`, the 10,250-state graph from
 
 ```sh
 ./build/benchmarks/computational_scaling
-./build/benchmarks/block_law_reuse
+./build/benchmarks/block_distr_reuse
 ./build/benchmarks/committor_laplace
 ```
 
-The first two programs write `computational_scaling.csv` and `block_law_reuse.csv` for the supplementary factor-reuse figure. The last writes `committor_laplace.json` for the committor comparisons. It accepts a JSON configuration with an optional `committor_ssa_reference` path, which can point to the archived `data/subsweep-v3/run/7/committor_trajectories.json` in the paper repository.
+The first two programs write `computational_scaling.csv` and `block_distr_reuse.csv` for the supplementary factor-reuse figure. The last writes `committor_laplace.json` for the committor comparisons. It accepts a JSON configuration with an optional `committor_ssa_reference` path, which can point to the archived `data/subsweep-v3/run/7/committor_trajectories.json` in the paper repository.
 
 ## MAPK and phage lambda
 

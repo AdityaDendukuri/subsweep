@@ -124,44 +124,6 @@ inline curves walker_committor_means(const laplacian_problem &problem, idx initi
     return reduce(per_sample, times.size());
 }
 
-inline curves conditional_mean_committor_means(const laplacian_problem &problem, idx initial,
-                                               const array<real> &times, idx samples, unsigned seed,
-                                               idx capacity, boundary_sampling sampling) {
-    laplacian_chain rates{problem.laplacian, problem.h};
-    array<curves> per_sample(samples);
-#pragma omp parallel for schedule(dynamic)
-    for (idx sample = 0; sample < samples; ++sample) {
-        auto select_D = [&](const array<std::pair<state<1>, real>> &entrances, const auto *,
-                            const auto *) {
-            array<state<1>> states;
-            idx entrance = static_cast<idx>(entrances.front().first[0]);
-            for (idx i : laplacian_neighborhood(problem, entrance, capacity))
-                states.push_back(state<1>{static_cast<int>(i)});
-            return states;
-        };
-        auto factorize = [](const subnetwork<state<1>> &D, auto) {
-            return num::lu(D.matrix(), num::no_pivot);
-        };
-        auto score = [](const auto &, const auto &, const auto &, const auto &) {
-            return num::vec<real>{};
-        };
-        auto result = sweep_walkers(rates, state<1>{static_cast<int>(initial)}, 1, times.back(),
-                                    select_D, factorize, score, 1000000,
-                                    seed + static_cast<unsigned>(sample), false, sampling);
-        const auto &trajectory = result.trajectories.front();
-        idx state_index = 0;
-        for (real time : times) {
-            while (state_index + 1 < trajectory.times.size() &&
-                   trajectory.times[state_index + 1] <= time)
-                ++state_index;
-            idx state = static_cast<idx>(trajectory.states[state_index][0]);
-            for (idx j = 0; j < committor_count; ++j)
-                per_sample[sample][j].push_back(problem.committors[state][j]);
-        }
-    }
-    return reduce(per_sample, times.size());
-}
-
 inline num::spmat negative_laplacian(const laplacian_problem &problem) {
     const num::spmat &L = problem.laplacian;
     array<real> values(L.nnz());

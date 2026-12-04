@@ -73,7 +73,7 @@ array<idx> entrance_population(const subnetwork<state<3>> &D, view<const state<3
 num::vec<real> boundary_row(const num::lu_result<real> &LU, view<const real> w, idx i) {
     num::vec<real> e(LU.size(), 0.0);
     e[i] = 1.0;
-    return last_interior_law(num::solve(num::transpose(LU), e).span(), w);
+    return last_interior_distr(num::solve(num::transpose(LU), e).span(), w);
 }
 
 struct standard_problem {
@@ -104,7 +104,7 @@ array<idx> sample_standard(const num::mat<real> &Z_rows, view<const real> w,
         for (idx j = 0; j < Z_rows.rows(); ++j) {
             Z_row[j] = Z_rows(j, k);
         }
-        auto count = sample_last_interior_counts(last_interior_law(Z_row, w),
+        auto count = sample_last_interior_counts(last_interior_distr(Z_row, w),
                                                  entrance[problem.occupied[k]], random);
         for (idx j = 0; j < last_interior.size(); ++j) {
             last_interior[j] += count[j];
@@ -113,25 +113,25 @@ array<idx> sample_standard(const num::mat<real> &Z_rows, view<const real> w,
     return last_interior;
 }
 
-num::vec<real> exact_population_law(const num::lu_result<real> &LU, view<const real> w,
+num::vec<real> exact_population_distr(const num::lu_result<real> &LU, view<const real> w,
                                     view<const idx> entrance, idx population) {
-    num::vec<real> law(LU.size(), 0.0);
+    num::vec<real> distr(LU.size(), 0.0);
     for (idx i = 0; i < entrance.size(); ++i) {
         if (entrance[i] == 0) {
             continue;
         }
         num::vec<real> row = boundary_row(LU, w, i);
-        for (idx j = 0; j < law.size(); ++j) {
-            law[j] += static_cast<real>(entrance[i]) * row[j] / population;
+        for (idx j = 0; j < distr.size(); ++j) {
+            distr[j] += static_cast<real>(entrance[i]) * row[j] / population;
         }
     }
-    return law;
+    return distr;
 }
 
-real total_variation(view<const idx> count, view<const real> law, idx population) {
+real total_variation(view<const idx> count, view<const real> distr, idx population) {
     real error = 0.0;
     for (idx j = 0; j < count.size(); ++j) {
-        error += std::abs(static_cast<real>(count[j]) / population - law[j]);
+        error += std::abs(static_cast<real>(count[j]) / population - distr[j]);
     }
     return 0.5 * error;
 }
@@ -229,7 +229,7 @@ int main(int argc, char **argv) {
     }
 
     array<idx> entrance = entrance_population(D, ensemble, reference_population);
-    num::vec<real> reference = exact_population_law(LU, w, entrance, reference_population);
+    num::vec<real> reference = exact_population_distr(LU, w, entrance, reference_population);
     factor_sampler sampler(LU, w);
     num::rng random(500);
     real error = total_variation(sampler.sample_last_interior_counts(entrance, random), reference,

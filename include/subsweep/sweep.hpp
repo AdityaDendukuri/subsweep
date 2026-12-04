@@ -68,7 +68,7 @@ struct sweep_settings {
     // Reuse the preceding sweep's solver when the regime supports it.
     bool reuse_factor = true;
 
-    // Walkers used for a population boundary-law sample, or the capacity when zero.
+    // Walkers used for a population boundary distribution sample, or the capacity when zero.
     idx walkers = 0;
     // Stop a population calculation below this entrance mass.
     real negligible_mass = 0.0;

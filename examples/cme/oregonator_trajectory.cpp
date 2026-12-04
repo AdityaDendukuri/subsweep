@@ -39,7 +39,7 @@ int main() {
 
         // w = R 1 and Pr(X_{tau-}=j | X_0=i) = Z_i[j] w[j]
         auto w = exit_rates(D);
-        auto last_interior_probability = last_interior_law(Z_i, w);
+        auto last_interior_probability = last_interior_distr(Z_i, w);
         auto j = sample_last_interior_state(last_interior_probability, random);
 
         auto next = sample_first_exterior_state(rates, D, j, random);

@@ -149,7 +149,7 @@ class binding_sweep {
         for (idx i = 0; i < D_.size(); ++i) {
             num::vec<real> e_i(D_.size(), 0.0);
             e_i[i] = 1.0;
-            laws_.push_back(last_interior_law(num::solve(num::transpose(Z), e_i), w));
+            exit_distrs_.push_back(last_interior_distr(num::solve(num::transpose(Z), e_i), w));
         }
 
         auto symmetric = D_.dense_matrix();
@@ -164,7 +164,7 @@ class binding_sweep {
     enzyme_state sample(const enzyme_state &entrance, real remaining, real &elapsed,
                         num::rng &random) {
         idx i = *D_.find(entrance);
-        idx j = sample_last_interior_state(laws_[i], random);
+        idx j = sample_last_interior_state(exit_distrs_[i], random);
         real exit_time = detail::sample_conditional_exit_time(eigen_, i, j, random);
         if (exit_time < remaining) {
             elapsed += exit_time;
@@ -184,7 +184,7 @@ class binding_sweep {
   private:
     const reaction_network<4> &rates_;
     subnetwork<enzyme_state> D_;
-    array<num::vec<real>> laws_;
+    array<num::vec<real>> exit_distrs_;
     num::eigen_result eigen_;
 };
 

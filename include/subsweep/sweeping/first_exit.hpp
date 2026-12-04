@@ -52,7 +52,7 @@ template <typename State>
 }
 
 // Pr(X_{tau-}=j | X_0=i) = Z_ij (R 1)_j
-[[nodiscard]] inline num::vec<real> last_interior_law(view<const real> Z_i, view<const real> w) {
+[[nodiscard]] inline num::vec<real> last_interior_distr(view<const real> Z_i, view<const real> w) {
     if (Z_i.size() != w.size()) {
         throw std::invalid_argument("Z_i and R 1 must have the same size");
     }
@@ -71,7 +71,7 @@ template <typename State>
     return probability;
 }
 
-// one sample from a discrete law on the rows of D
+// one sample from a discrete distribution on the rows of D
 template <typename RNG>
 [[nodiscard]] idx sample_last_interior_state(view<const real> probability, RNG &random) {
     return num::sample_categorical(probability, random);
@@ -176,7 +176,7 @@ sample_reversible_sweep(const Rates &rates, array<State> states, const State &en
     e_i[*entrance_row] = 1.0;
     num::vec<real> Z_i = num::solve(num::transpose(Z), e_i);
     idx last_interior =
-        sample_last_interior_state(last_interior_law(Z_i, D.exit_rates()), random);
+        sample_last_interior_state(last_interior_distr(Z_i, D.exit_rates()), random);
 
     num::mat<real> symmetric = num::dense(D.matrix());
     for (idx i = 0; i < D.size(); ++i) {
@@ -251,7 +251,7 @@ sample_boundary_counts(const Rates &rates, const subnetwork<State> &D, const num
     return with_regime<State, Rates>(solver, rates, [&](auto factorize) {
         auto Z = factorize(D, nullptr);
         auto u = occupation_times(Z, rho);
-        auto last_interior_probability = last_interior_law(u, exit_rates(D));
+        auto last_interior_probability = last_interior_distr(u, exit_rates(D));
         auto last_interior =
             sample_last_interior_counts(last_interior_probability, walkers, random);
         return sample_first_exterior_counts(rates, D, last_interior, random);
@@ -261,7 +261,7 @@ sample_boundary_counts(const Rates &rates, const subnetwork<State> &D, const num
 // q = -R_{D,D^c}^T u, keyed by the first exterior state
 template <typename State, listed_oracle<State> Rates>
 [[nodiscard]] unordered_map<State, real>
-boundary_law(const Rates &rates, const subnetwork<State> &D, view<const real> u) {
+boundary_distr(const Rates &rates, const subnetwork<State> &D, view<const real> u) {
     if (u.size() != D.size()) {
         throw std::invalid_argument("u must have one entry per subnetwork state");
     }

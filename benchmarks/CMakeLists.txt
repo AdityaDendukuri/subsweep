@@ -28,8 +28,8 @@ add_executable(michaelis_menten_population_scaling michaelis_menten_population_s
 target_link_libraries(michaelis_menten_population_scaling PRIVATE subsweep subsweep::io numerics::openmp)
 target_include_directories(michaelis_menten_population_scaling PRIVATE ${SUBSWEEP_EXAMPLES_DIR})
 
-add_executable(block_law_reuse block_law_reuse.cpp)
-target_link_libraries(block_law_reuse PRIVATE subsweep)
+add_executable(block_distr_reuse block_distr_reuse.cpp)
+target_link_libraries(block_distr_reuse PRIVATE subsweep)
 
 add_executable(committor_laplace committor_laplace.cpp)
 target_link_libraries(committor_laplace PRIVATE subsweep subsweep::io numerics::openmp)

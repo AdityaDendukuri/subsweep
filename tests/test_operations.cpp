@@ -15,7 +15,7 @@ void test_walker_exit_operations() {
     num::vec<real> Z_i = num::solve(num::transpose(Z), e_i);
     num::vec<real> Z2_i = num::solve(num::transpose(Z), Z_i);
 
-    num::vec<real> last_interior_probability = last_interior_law(Z_i, exit_rates(D.matrix()));
+    num::vec<real> last_interior_probability = last_interior_distr(Z_i, exit_rates(D.matrix()));
     check::close(last_interior_probability[0], 0.0, "walker: first state cannot exit");
     check::close(last_interior_probability[1], 0.0, "walker: middle state cannot exit");
     check::close(last_interior_probability[2], 1.0,
@@ -32,11 +32,11 @@ void test_population_boundary_operation() {
     rho[*D.find(state<1>{0})] = 1.0;
 
     num::vec<real> u = occupation_times(Z, rho);
-    unordered_map<state<1>, real> q = boundary_law(pure_birth(2.0), D, u);
+    unordered_map<state<1>, real> q = boundary_distr(pure_birth(2.0), D, u);
     check::that(q.size() == 1 && q.contains(state<1>{3}), "population: one exterior state");
-    check::close(q.at(state<1>{3}), 1.0, "population: boundary law has unit mass", 1e-12);
+    check::close(q.at(state<1>{3}), 1.0, "population: boundary distribution has unit mass", 1e-12);
 
-    num::vec<real> last_interior_probability = last_interior_law(u, exit_rates(D.matrix()));
+    num::vec<real> last_interior_probability = last_interior_distr(u, exit_rates(D.matrix()));
     num::rng random(7);
     array<idx> last_interior = sample_last_interior_counts(last_interior_probability, 20, random);
     auto exterior = sample_first_exterior_counts(pure_birth(2.0), D, last_interior, random);

@@ -185,16 +185,16 @@ int main(int argc, char **argv) {
             num::mat<real> resolvent_rows =
                 num::solve(num::transpose(fresh_LU_s), entrances.right_hand_sides);
 
-            array<num::categorical_sampler> exit_law;
+            array<num::categorical_sampler> exit_distrs;
             for (idx k = 0; k < entrances.state.size(); ++k) {
-                exit_law.emplace_back(last_interior_law(column(fresh_base_rows, k), w));
+                exit_distrs.emplace_back(last_interior_distr(column(fresh_base_rows, k), w));
             }
 
             num::rng random(100 + static_cast<unsigned>(repeat));
             real total = 0.0;
             for (idx i : trajectory_entrance) {
                 idx k = entrances.column_of_state[i];
-                idx j = exit_law[k](random);
+                idx j = exit_distrs[k](random);
                 total += resolvent_rows(j, k) / fresh_base_rows(j, k);
             }
             checksum += total;
@@ -210,15 +210,15 @@ int main(int argc, char **argv) {
                 num::mat<real> resolvent_rows = benchmarks::external_blas_transpose_solve(
                     fresh_LU_s, entrances.right_hand_sides);
 
-                array<num::categorical_sampler> exit_law;
+                array<num::categorical_sampler> exit_distrs;
                 for (idx k = 0; k < entrances.state.size(); ++k)
-                    exit_law.emplace_back(last_interior_law(column(fresh_base_rows, k), w));
+                    exit_distrs.emplace_back(last_interior_distr(column(fresh_base_rows, k), w));
 
                 num::rng random(100 + static_cast<unsigned>(repeat));
                 real total = 0.0;
                 for (idx i : trajectory_entrance) {
                     idx k = entrances.column_of_state[i];
-                    idx j = exit_law[k](random);
+                    idx j = exit_distrs[k](random);
                     total += resolvent_rows(j, k) / fresh_base_rows(j, k);
                 }
                 checksum += total;
