@@ -11,3 +11,10 @@ endfunction()
 subsweep_validation(michaelis_menten)
 subsweep_validation(oregonator numerics::openmp)
 subsweep_validation(committor numerics::openmp)
+
+# Run the supplementary validations explicitly with the published settings.
+foreach(name IN ITEMS acme_mapk phage_lambda)
+  add_executable(validate_${name} ${name}.cpp)
+  target_link_libraries(validate_${name} PRIVATE subsweep subsweep::io numerics::openmp)
+  target_include_directories(validate_${name} PRIVATE ../../examples)
+endforeach()

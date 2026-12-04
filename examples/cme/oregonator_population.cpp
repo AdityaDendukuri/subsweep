@@ -1,7 +1,8 @@
 // one population Oregonator population, written as an explicit sweep loop
-#include "common/oregonator.hpp"
+#include "models/oregonator.hpp"
 #include <iomanip>
 #include <iostream>
+#include <subsweep.hpp>
 
 using namespace subsweep;
 using namespace subsweep::examples;
@@ -11,7 +12,7 @@ int main() {
     constexpr idx sweeps = 5;
     constexpr int enumeration_depth = 2;
 
-    auto rates = oregonator();
+    auto rates = oregonator_inline_level();
     num::rng random(42);
     unordered_map<state<3>, real> rho{{oregonator_initial_state(), 1.0}};
     subnetwork<state<3>> D;

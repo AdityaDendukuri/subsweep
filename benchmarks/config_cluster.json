@@ -1,5 +1,4 @@
 {
-  "committor_states": 10000,
   "cut_time_states": [512, 729, 1000, 1331, 1728, 2197, 2744, 3375, 4000, 5000, 6000, 7500, 8000, 8500, 9000, 9500],
   "dense_cutoff": 9500,
   "walkers": 30,
@@ -17,9 +16,6 @@
   "oregonator_time_samples": 601,
   "oregonator_validation_trajectories": 1000,
   "populations": [50, 100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600],
-  "parallel_repeats": 3,
-  "parallel_probes": 256,
-  "parallel_talbot_times": 16,
   "repeats": 3,
   "simulation_repeats": 3,
   "resolvent_error_repeats": 30,

@@ -42,4 +42,3 @@ OPENBLAS_NUM_THREADS="$SLURM_CPUS_PER_TASK" MKL_NUM_THREADS="$SLURM_CPUS_PER_TAS
   ../build-cluster/benchmarks/factorization_scaling "$config"
 ../build-cluster/tests/validation/validate_committor "$config"
 ../build-cluster/benchmarks/cut_time_scaling "$config"
-../build-cluster/benchmarks/committor_parallelism "$config"

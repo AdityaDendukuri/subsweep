@@ -1,5 +1,5 @@
 #include "io/json.hpp"
-#include "paper_figs/common/models.hpp"
+#include "models/oregonator.hpp"
 #include "paper_figs/common/ssa.hpp"
 #include "paper_figs/common/summary.hpp"
 #include <stdexcept>
@@ -10,7 +10,7 @@ using namespace subsweep::examples;
 namespace {
 
 array<trajectory<state<3>>>
-simulate_ssa_ensemble(const reaction_network<3, level_function<3>> &rates, idx walkers,
+simulate_ssa_ensemble(const decltype(oregonator()) &rates, idx walkers,
                       real final_time, idx event_limit) {
     array<trajectory<state<3>>> trajectories(walkers);
 #pragma omp parallel for schedule(dynamic)

@@ -3,7 +3,7 @@
 
 #include "linear/factorization/factor.hpp"
 #include "linear/factorization/reuse.hpp"
-#include "subsweep/klu.hpp"
+#include "subsweep/sparse/klu.hpp"
 #include "subsweep/subnetwork.hpp"
 #include <cmath>
 #include <cstddef>

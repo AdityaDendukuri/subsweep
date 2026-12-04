@@ -1,4 +1,4 @@
-#include "subsweep/klu.hpp"
+#include "subsweep/sparse/klu.hpp"
 #include <klu.h>
 #include <limits>
 #include <stdexcept>
@@ -73,9 +73,7 @@ struct klu_numeric {
         auto *columns = const_cast<int *>(pattern->columns.data());
         auto *rows = const_cast<int *>(pattern->rows.data());
         if (s) {
-            array<cplx> values(pattern->values.size());
-            for (idx p = 0; p < values.size(); ++p)
-                values[p] = -pattern->values[p];
+            array<cplx> values(pattern->values.begin(), pattern->values.end());
             for (idx j = 0; j < pattern->size; ++j)
                 values[pattern->diagonal[j]] += *s;
             numeric = klu_z_factor(columns, rows, reinterpret_cast<double *>(values.data()),
@@ -170,7 +168,7 @@ void solve(const sparse_shifted_lu &F, const vec<cplx> &b, vec<cplx> &x) {
 
 resolvent::resolvent(const spmat &A, resolvent_options options) {
     if (A.n_rows() <= options.dense_limit)
-        dense_.emplace(A);
+        dense_.emplace(num::scaled(A, -1.0));
     else
         sparse_ = detail::analyze(A, true);
 }

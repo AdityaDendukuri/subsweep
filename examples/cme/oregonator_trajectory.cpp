@@ -1,5 +1,5 @@
 // one walker Oregonator trajectory, written as an explicit sweep loop
-#include "common/oregonator.hpp"
+#include "models/oregonator.hpp"
 #include <iostream>
 #include <subsweep.hpp>
 
@@ -10,7 +10,7 @@ int main() {
     constexpr real final_time = 1.5;
     constexpr int enumeration_depth = 2;
 
-    auto rates = oregonator();
+    auto rates = oregonator_inline_level();
 
     num::rng random(42);
     state<3> current = oregonator_initial_state();

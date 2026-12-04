@@ -1,8 +1,7 @@
 // ensemble means with 95% bands on a time grid
 #pragma once
 
-#include "paper_figs/common/models.hpp"
-#include "subsweep/subsweep.hpp"
+#include "subsweep/sweeping/walkers.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numeric>

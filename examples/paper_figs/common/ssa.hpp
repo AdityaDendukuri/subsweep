@@ -1,8 +1,8 @@
 // direct jump-and-hold simulation used as the paper's reference method
 #pragma once
 
-#include "paper_figs/common/models.hpp"
-#include "subsweep/walkers.hpp"
+#include "stochastic/categorical.hpp"
+#include "subsweep/sweeping/walkers.hpp"
 #include <limits>
 #include <random>
 

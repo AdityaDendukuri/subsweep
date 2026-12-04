@@ -1,6 +1,7 @@
 // Algorithm 1 for several walker Oregonator trajectories sharing each D and Z
-#include "common/oregonator.hpp"
+#include "models/oregonator.hpp"
 #include <iostream>
+#include <subsweep.hpp>
 
 using namespace subsweep;
 using namespace subsweep::examples;
@@ -8,7 +9,7 @@ using namespace subsweep::examples;
 int main() {
     constexpr idx walkers = 8;
     constexpr idx sweep_limit = 5;
-    auto rates = oregonator();
+    auto rates = oregonator_inline_level();
     state<3> initial = oregonator_initial_state();
 
     // at most 120 states, grown by two reaction layers

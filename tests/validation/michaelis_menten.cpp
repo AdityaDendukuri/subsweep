@@ -1,5 +1,5 @@
 #include "io/json.hpp"
-#include "paper_figs/common/models.hpp"
+#include "models/michaelis_menten.hpp"
 #include <map>
 #include <numerics.hpp>
 #include <stdexcept>

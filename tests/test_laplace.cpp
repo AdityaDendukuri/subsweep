@@ -8,19 +8,22 @@
 using namespace subsweep;
 
 int main() {
-    array<idx> row{0}, column{0};
-    array<real> value{2.0};
-    array<sweep_transform> transforms;
-    transforms.push_back({num::spmat::from_triplets(1, 1, row, column, value)});
-
     constexpr real time = 0.7;
     const auto nodes = num::real_talbot_contour(time, 24);
-    array<num::vec<real>> p = inverse_laplace(transforms, 0, nodes);
-    check::close(p[0][0], std::exp(-2.0 * time),
-                 "Laplace reconstruction: one-state survival probability", 1e-10);
+    const array<sweep_transform> nonsymmetric{
+        {num::spmat::from_triplets(2, 2, array<idx>{0, 0, 1}, array<idx>{0, 1, 1},
+                                  array<real>{2.0, -1.0, 5.0})}};
+    const real first_state = std::exp(-2.0 * time);
+    const real second_state = (first_state - std::exp(-5.0 * time)) / 3.0;
+    for (auto options : {resolvent_options{}, resolvent_options{.dense_limit = 0}}) {
+        const auto p = inverse_laplace(nonsymmetric, 0, nodes, options);
+        check::close(p[0][0], first_state, "Laplace reconstruction: initial state", 1e-10);
+        check::close(p[0][1], second_state, "Laplace reconstruction: downstream state", 1e-10);
+    }
 
+    array<idx> row{0}, column{0};
+    array<real> value{2.0};
     array<sweep_transform> composed;
-    value[0] = 2.0;
     num::spmat R0 = num::spmat::from_triplets(1, 1, row, column, value);
     value[0] = 3.0;
     num::spmat T = num::spmat::from_triplets(1, 1, row, column, value);
@@ -29,7 +32,7 @@ int main() {
     composed.push_back({std::move(R0), std::move(T)});
     composed.push_back({std::move(R1)});
 
-    p = inverse_laplace(composed, 0, nodes);
+    const auto p = inverse_laplace(composed, 0, nodes);
     check::close(p[0][0], std::exp(-2.0 * time), "Laplace composition: first sweep", 1e-10);
     check::close(p[1][0], std::exp(-2.0 * time) - std::exp(-5.0 * time),
                  "Laplace composition: transferred second sweep", 1e-10);

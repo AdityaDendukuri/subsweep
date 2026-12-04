@@ -1,6 +1,6 @@
 #include "benchmark_linear.hpp"
 #include "benchmark_metadata.hpp"
-#include "common/oregonator.hpp"
+#include "models/oregonator.hpp"
 #include "io/json.hpp"
 #include <algorithm>
 #include <chrono>
@@ -140,7 +140,7 @@ real total_variation(view<const idx> count, view<const real> law, idx population
 
 int main(int argc, char **argv) {
     config = argc > 1 ? num::io::read_json(argv[1]) : num::io::json::object();
-    auto rates = oregonator();
+    auto rates = oregonator_inline_level();
     array<state<3>> ensemble;
     idx maximum_trajectories = config.value("factor_entrance_trajectories", 512);
     idx reference_population = config.value("factor_reference_population", 1000000);
@@ -266,9 +266,9 @@ int main(int argc, char **argv) {
             [&](idx repeat) {
                 auto settings = end_to_end;
                 settings.seed += static_cast<unsigned>(repeat * walkers);
-                auto result = subsweep_walkers(rates, initial, walkers,
-                                               std::numeric_limits<real>::infinity(),
-                                               initial_subnetwork, settings);
+                auto result =
+                    subsweep_walkers(rates, initial, walkers, std::numeric_limits<real>::infinity(),
+                                     initial_subnetwork, settings);
                 idx completed = 0;
                 for (const auto &trajectory : result.trajectories)
                     completed += trajectory.sweeps();

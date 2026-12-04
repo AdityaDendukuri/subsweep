@@ -29,6 +29,6 @@ if(NOT subsweep_klu_target)
   target_include_directories(subsweep PRIVATE "${SUBSWEEP_KLU_INCLUDE_DIR}")
 endif()
 
-target_sources(subsweep PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src/klu.cpp")
+target_sources(subsweep PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src/sparse/klu.cpp")
 target_link_libraries(subsweep PRIVATE ${subsweep_klu_target})
 message(STATUS "Subsweep KLU: ${subsweep_klu_target}")

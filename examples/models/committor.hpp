@@ -1,9 +1,13 @@
 // the chain of a reversible graph Laplacian, written as a rate oracle by hand
 #pragma once
 
-#include "paper_figs/common/models.hpp"
+#include "container/util/math.hpp"
+#include "io/json.hpp"
+#include "io/sparse_json.hpp"
 #include "stochastic/categorical.hpp"
 #include "subsweep/subnetwork.hpp"
+#include <array>
+#include <string>
 
 namespace subsweep::examples {
 
@@ -96,5 +100,28 @@ class laplacian_chain {
 };
 
 static_assert(listed_oracle<laplacian_chain, state<1>>);
+
+constexpr idx committor_count = 5;
+
+struct laplacian_problem {
+    num::spmat laplacian;
+    array<real> h;
+    array<array<real>> committors;
+    std::array<idx, committor_count> starts; // the state of largest committor per basin
+};
+
+inline laplacian_problem load_laplacian(const std::string &path) {
+    auto data = num::io::read_json(path);
+    laplacian_problem problem{num::io::sparse_matrix(data.at("L")),
+                              num::io::json_vector<real>(data.at("h")),
+                              num::io::json_matrix<real>(data.at("C")),
+                              {}};
+    for (idx basin = 0; basin < committor_count; ++basin) {
+        problem.starts[basin] = num::argmax(problem.laplacian.n_rows(), [&](idx state) {
+            return problem.committors[state][basin];
+        });
+    }
+    return problem;
+}
 
 } // namespace subsweep::examples

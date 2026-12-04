@@ -4,10 +4,8 @@
 #pragma once
 
 #include "container/util/math.hpp"
-#include "io/json.hpp"
-#include "io/sparse_json.hpp"
 #include "linear/expv/expv.hpp"
-#include "paper_figs/common/laplacian_chain.hpp"
+#include "models/committor.hpp"
 #include "structures/containers/indexed_priority_queue.hpp"
 #include <random>
 #include <string>
@@ -15,29 +13,7 @@
 
 namespace subsweep::examples {
 
-constexpr idx committor_count = 5;
 using curves = std::array<array<real>, committor_count>;
-
-struct laplacian_problem {
-    num::spmat laplacian;
-    array<real> h;
-    array<array<real>> committors;
-    std::array<idx, committor_count> starts; // the state of largest committor per basin
-};
-
-inline laplacian_problem load_laplacian(const std::string &path) {
-    auto data = num::io::read_json(path);
-    laplacian_problem problem{num::io::sparse_matrix(data.at("L")),
-                              num::io::json_vector<real>(data.at("h")),
-                              num::io::json_matrix<real>(data.at("C")),
-                              {}};
-    for (idx basin = 0; basin < committor_count; ++basin) {
-        problem.starts[basin] = num::argmax(problem.laplacian.n_rows(), [&](idx state) {
-            return problem.committors[state][basin];
-        });
-    }
-    return problem;
-}
 
 inline array<idx> laplacian_neighborhood(const laplacian_problem &problem, idx origin,
                                          idx capacity) {

@@ -1,6 +1,6 @@
 #include "benchmark_metadata.hpp"
 #include "io/json.hpp"
-#include "paper_figs/common/models.hpp"
+#include "models/oregonator.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>

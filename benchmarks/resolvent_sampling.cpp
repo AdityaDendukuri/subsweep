@@ -1,6 +1,6 @@
 #include "benchmark_linear.hpp"
 #include "benchmark_metadata.hpp"
-#include "common/oregonator.hpp"
+#include "models/oregonator.hpp"
 #include "io/json.hpp"
 
 #include <algorithm>
@@ -117,7 +117,7 @@ int main(int argc, char **argv) {
     path_count = config.value("resolvent_paths", 50000);
     error_repeats = std::max<idx>(2, config.value("resolvent_error_repeats", 20));
     timing_repeats = config.value("resolvent_repeats", 7);
-    auto rates = oregonator();
+    auto rates = oregonator_inline_level();
     array<state<3>> seed_ensemble;
     idx seed_trajectories = config.value("resolvent_trajectories", 512);
     for (idx walker = 0; walker < seed_trajectories; ++walker) {
