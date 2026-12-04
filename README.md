@@ -1,4 +1,21 @@
-# subsweep
+# Subsweep
+
+A C++ library for simulating continuous-time Markov chains by subnetwork sweeping.
+
+## Build and test
+
+Use a C++20 compiler, CMake 3.20 or newer, and SuiteSparse KLU. OpenMP and BLAS/LAPACK are used by the corresponding benchmark and solver paths.
+
+```bash
+git submodule update --init
+cmake -S . -B build
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+Set `SUBSWEEP_BUILD_EXAMPLES=ON` to build the programs in `examples/`. The [benchmark instructions](benchmarks/README.md) cover the paper experiments and JSON output. The optional [gnuplot renderers](plot/README.md) have a separate build.
+
+## C++ interface
 
 ```cpp
 #include <subsweep.hpp>
@@ -44,10 +61,11 @@ State sample_exterior(State x, num::idx i,
 A reaction network supplies this interface directly:
 
 ```cpp
-auto rate_oracle = reaction_network{
-    {reaction{{1}, [](const state &) { return 2.0; }},
-     reaction{{-1}, [](const state &x) { return 0.5 * x[0]; }}},
-    [](const state &x) { return x[0]; }};
+auto level = [](const state<1>& x) { return x[0]; };
+auto rate_oracle = reaction_network<1, decltype(level)>{
+    {reaction<1>{{1}, [](const state<1>&) { return 2.0; }},
+     reaction<1>{{-1}, [](const state<1>& x) { return 0.5 * x[0]; }}},
+    level};
 ```
 
 ## Sweeps
@@ -84,7 +102,7 @@ settings.regime = regime::sparse;
 settings.regime = regime::automatic;
 ```
 
-- `dense` retains the inverse, initialized by Cholesky for reversible chains and LU otherwise.
+- `dense` uses Cholesky for reversible chains and LU otherwise. Low-rank updates reuse the base factorization when few indices change.
 - `block` uses block-tridiagonal LU and prefix reuse. The oracle must supply `level(x)`.
 - `block_cholesky` uses block Cholesky and prefix reuse. The oracle must also supply a positive
   `stationary_weight(x)`. Its normalization does not matter.
@@ -110,7 +128,7 @@ auto first_exterior_counts =
     sample_boundary_counts(rate_oracle, D, rho_D, walker_count, factors, random);
 ```
 
-## Cut-time scores
+## Residence-time loss
 
 Select AC2 for the solves and randomized inverse-diagonal estimate:
 
@@ -123,21 +141,6 @@ auto scores = approximate_cut_time_scores(
      .tolerance = 1e-8});
 ```
 
-## Build
+## Julia prototypes
 
-```bash
-git submodule update --init
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j8
-ctest --test-dir build --output-on-failure
-```
-
-Benchmarks and the longer statistical validations are opt-in:
-
-```bash
-cmake -S . -B build -DSUBSWEEP_BUILD_BENCHMARKS=ON \
-                         -DSUBSWEEP_BUILD_VALIDATION=ON
-```
-
-These programs write JSON data. Figure renderers live in `plot/`, which is a separate CMake
-project. The library, test, example, and benchmark builds therefore do not require gnuplot.
+The standalone Julia scripts in [prototypes/](prototypes/) explore exit sampling and Laplace transforms. Some scripts use the Julia package `Distributions`.

@@ -1,6 +1,5 @@
-build/
-build-examples/
-build-cluster/
+/build/
+/build-*/
 cluster-data/
 .cache/
 .DS_Store
@@ -12,9 +11,9 @@ laplacians/
 /computational_scaling.json
 /factor_laplace_crossover.json
 /factor_sampling.json
+/factorization_scaling.json
+/resolvent_sampling.json
 /michaelis_menten*.json
 /oregonator_trajectories.json
 /regime_scaling.json
 *.pdf
-*.png
-*.csv

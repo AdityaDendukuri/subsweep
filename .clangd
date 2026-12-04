@@ -1,5 +1,2 @@
 CompileFlags:
   CompilationDatabase: build
-  Add:
-    - -I/Users/adityadendukuri/else/include
-    - -I/Users/adityadendukuri/numerics/include

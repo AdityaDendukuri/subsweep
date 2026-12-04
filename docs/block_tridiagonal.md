@@ -70,11 +70,11 @@ L_0 & D_1 & U_1 \\
 The block sizes need not be equal. If level \(k\) contains \(n_k\) states,
 then
 
-\[
+$$
 D_k\in\mathbb R^{n_k\times n_k},\qquad
 U_k\in\mathbb R^{n_k\times n_{k+1}},\qquad
 L_k\in\mathbb R^{n_{k+1}\times n_k}.
-\]
+$$
 
 The implementation records both permutations:
 
