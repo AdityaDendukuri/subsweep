@@ -13,7 +13,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-Set `SUBSWEEP_BUILD_EXAMPLES=ON` to build the programs in `examples/`. The [benchmark instructions](benchmarks/README.md) cover the paper experiments and JSON output. The optional [gnuplot renderers](plot/README.md) have a separate build.
+Set `SUBSWEEP_BUILD_EXAMPLES=ON` to build the programs in `examples/`. The [model definitions](examples/models/) include the systems used in the paper. The [benchmark instructions](benchmarks/README.md) cover the paper experiments and JSON output. The optional [gnuplot renderers](plot/README.md) have a separate build.
 
 ## C++ interface
 
