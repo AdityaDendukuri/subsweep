@@ -1,6 +1,11 @@
 # Subsweep
 
-A C++ library for simulating continuous-time Markov chains by subnetwork sweeping.
+Subsweep is a C++ library for simulating continuous-time Markov chains, including
+stochastic chemical reaction networks. It groups states into small, adaptive
+subnetworks and samples the first exit from each one. This lets the simulation
+skip the many internal jumps a walker may make before leaving.
+
+**Paper** · Aditya Dendukuri and Mark Fornace, *Subnetwork sweeping of continuous-time Markov chains*. arXiv link forthcoming.
 
 ## Build and test
 
