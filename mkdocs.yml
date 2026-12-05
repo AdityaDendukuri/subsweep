@@ -1,0 +1,35 @@
+site_name: Subsweep
+site_description: Subnetwork sweeping of continuous-time Markov chains
+repo_url: https://github.com/AdityaDendukuri/subsweep
+docs_dir: docs
+site_dir: build/site
+
+theme:
+  name: material
+  font: false
+  palette:
+    scheme: default
+    primary: custom
+    accent: custom
+
+nav:
+  - Library index: index.md
+
+plugins: []
+
+exclude_docs: |
+  CMakeLists.txt
+  requirements.txt
+
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.arithmatex:
+      generic: true
+
+extra_css:
+  - assets/subsweep.css
+extra_javascript:
+  - assets/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
