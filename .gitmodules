@@ -7,3 +7,7 @@
 	path = ext/json
 	url = https://github.com/nlohmann/json.git
 	shallow = true
+[submodule "ext/vcpkg"]
+	path = ext/vcpkg
+	url = https://github.com/microsoft/vcpkg.git
+	shallow = true

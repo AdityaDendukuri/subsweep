@@ -17,3 +17,4 @@ laplacians/
 /oregonator_trajectories.json
 /regime_scaling.json
 *.pdf
+!docs/assets/*.png

@@ -1,0 +1,4 @@
+# Python packages for the documentation build. docs/CMakeLists.txt installs these into a
+# private virtual environment under the build directory.
+mkdocs==1.6.1
+mkdocs-material==9.8.2

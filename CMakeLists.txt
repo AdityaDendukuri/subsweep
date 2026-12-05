@@ -37,6 +37,7 @@ include(CTest)
 option(SUBSWEEP_BUILD_BENCHMARKS "Build the benchmarks" OFF)
 option(SUBSWEEP_BUILD_EXAMPLES "Build the small user examples" OFF)
 option(SUBSWEEP_BUILD_VALIDATION "Build the statistical validation programs" OFF)
+option(SUBSWEEP_BUILD_DOCS "Build the documentation site with mkdocs" OFF)
 
 if(SUBSWEEP_BUILD_BENCHMARKS OR (BUILD_TESTING AND SUBSWEEP_BUILD_VALIDATION))
   include(cmake/json.cmake)
@@ -52,4 +53,8 @@ endif()
 
 if(SUBSWEEP_BUILD_EXAMPLES)
   add_subdirectory(examples)
+endif()
+
+if(SUBSWEEP_BUILD_DOCS)
+  add_subdirectory(docs)
 endif()

@@ -1,21 +1,63 @@
 # Subsweep
 
-Subsweep is a C++ library for simulating continuous-time Markov chains, including
-stochastic chemical reaction networks. In each sweep, it selects a small
-subnetwork around the walkers’ current states and samples where they first
-exit. This skips the internal jumps that a simulator would otherwise follow
-one at a time.
+Subsweep is a C++ library for simulating continuous-time Markov chains,
+including stochastic chemical reaction networks. It advances walkers through
+small, adaptive subnetworks by sampling where they first exit. A sweep can
+skip many internal jumps while preserving the exact first-exit distribution.
 
-**Paper** · Aditya Dendukuri and Mark Fornace, *Subnetwork sweeping of continuous-time Markov chains*. arXiv link forthcoming.
+## Contents
+
+- [How sweeping works](#how-sweeping-works)
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [C++ interface](#c-interface)
+- [Examples and models](#examples-and-models)
+- [Reproducing the paper](#reproducing-the-paper)
+- [Citation and license](#citation-and-license)
+
+## How sweeping works
+
+Walkers share a subnetwork and its factorization. Each sweep samples their
+first exits using linear algebra on that subnetwork. The next sweep includes
+the states where the walkers landed and may remove unoccupied states to stay
+within capacity.
+
+![Two iterations of subnetwork sweeping](docs/assets/subnetwork_sweep_operator.png)
+
+*Blue nodes belong to the active subnetwork, orange markers show walkers, and gray nodes are removed before the next sweep.*
+
+For individual trajectories, the simulation advances the clock by the
+conditional mean duration of each sweep. To estimate the state distribution
+at a specified physical time, compose the local Laplace transforms and invert
+them numerically.
+
+## Installation
+
+- A C++20 compiler.
+- CMake 3.20 or newer.
+- SuiteSparse KLU, for sparse LU.
+- OpenMP and BLAS/LAPACK, optionally, for the corresponding solver and benchmark paths.
+
+The linear algebra comes from [numerics](https://adityadendukuri.github.io/numerics/), included as the `ext/numerics` submodule.
+Set `SUBSWEEP_NUMERICS_DIR` to use another numerics checkout.
+
+On Ubuntu the system packages are:
+
+```sh
+sudo apt-get install libsuitesparse-dev libopenblas-dev liblapacke-dev
+```
+
+On macOS with Homebrew:
+
+```sh
+brew install suite-sparse
+```
 
 ## Quick start
 
-You’ll need a C++20 compiler, CMake 3.20 or newer, and an installed SuiteSparse KLU.
-OpenMP and BLAS/LAPACK support the corresponding solver and benchmark paths.
-From the repository root, build and run the
-[Oregonator example](examples/cme/oregonator_walkers.cpp), a model of an oscillating chemical reaction.
+From the repository root, build and run the [Oregonator example](examples/cme/oregonator_walkers.cpp), a model of an oscillating chemical reaction.
 
-```bash
+```sh
 git submodule update --init ext/numerics
 cmake -S . -B build -DSUBSWEEP_BUILD_EXAMPLES=ON
 cmake --build build --parallel
@@ -23,78 +65,35 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-The example follows eight walkers for up to five sweeps and prints each walker’s
-elapsed time and final molecule counts. It advances the clock by the conditional
-mean duration of each sweep.
-
-Find more [model definitions](examples/models/), [paper benchmarks](benchmarks/README.md),
-and [plotting instructions](plot/README.md).
+The example follows eight walkers for up to five sweeps and prints each walker's elapsed time and final molecule counts.
+It advances the clock by the conditional mean duration of each sweep.
 
 ## C++ interface
 
-Include `<subsweep.hpp>` and work in the `subsweep` namespace.
+The CMake target is `subsweep::subsweep`.
+Add the repository as a subdirectory and link against it.
 
-1. **Define the model.** Use `reaction_network` for chemical reactions or supply a
-   rate oracle that describes transitions for your own state type.
-2. **Configure the sweep.** Set the maximum subnetwork size in `sweep_settings`.
-   The settings also control how the subnetwork grows and which solver to use.
-3. **Choose an output.** Use `subsweep_walkers` to follow individual trajectories.
-   Use `subsweep_population` to advance a population together, then
-   `reconstruct_density` to estimate its state distribution at a specified time.
-
-## Rate oracle
-
-A state must be regular and hashable. `subsweep::state<N>` provides an integer-lattice state.
-When a physical state is expensive to copy or hash, pass a stable `num::idx` instead. Keep the
-physical states and their ID map in the oracle; `D.states()` then contains only those IDs, which
-the oracle resolves while constructing rates or sampling an exterior state.
-
-The rate oracle adds one state to a subnetwork and samples its first exterior state:
-
-```cpp
-std::tuple<
-    num::real, // total rate
-    num::array<std::pair<num::idx, num::real>>, // outgoing rates
-    num::array<std::pair<num::idx, num::real>>> // incoming rates
-add_to_subnetwork(State x, const subnetwork<State>& D) const;
-
-State sample_exterior(State x, num::idx i,
-                      const subnetwork<State>& D, num::rng& random) const;
+```cmake
+add_subdirectory(subsweep)
+target_link_libraries(my_program PRIVATE subsweep::subsweep)
 ```
 
-`add_to_subnetwork` returns the total rate out of `x`, the rates from `x` to rows of `D`, and
-the rates from rows of `D` to `x`. Each interior rate is represented by `(row, rate)`. The
-argument `i` is the row of `x` in `D`.
+A program includes the whole library with `#include <subsweep.hpp>` and works in the `subsweep` namespace.
 
-The equivalent split interface is also accepted:
+Use `reaction_network` to specify reactions as stoichiometric changes and
+propensities, or supply a rate oracle for a custom state type. The oracle
+provides rates into and out of the active subnetwork and samples the jump
+from the last interior state to the exterior.
 
-```cpp
-num::real total_rate(State x) const;
-num::array<std::pair<num::idx, num::real>>
-outgoing(State x, const subnetwork<State>& D) const;
-num::array<std::pair<num::idx, num::real>>
-incoming(State x, const subnetwork<State>& D) const;
-State sample_exterior(State x, num::idx i,
-                      const subnetwork<State>& D, num::rng& random) const;
-```
-
-A reaction network supplies this interface directly:
-
-```cpp
-auto level = [](const state<1>& x) { return x[0]; };
-auto rate_oracle = reaction_network<1, decltype(level)>{
-    {reaction<1>{{1}, [](const state<1>&) { return 2.0; }},
-     reaction<1>{{-1}, [](const state<1>& x) { return 0.5 * x[0]; }}},
-    level};
-```
-
-## Sweeps
+Choose `sweep_settings::capacity` to bound the active subnetwork. Use
+`subsweep_walkers` to follow individual trajectories, or
+`subsweep_population` and `reconstruct_density` to estimate a distribution at
+a specified time. In the example below, `rate_oracle` and `initial` specify
+the model and its starting state.
 
 ```cpp
 sweep_settings settings{
     .capacity = 120,
-    .depth = 1,
-    .regime = regime::block,
 };
 
 auto walkers =
@@ -107,60 +106,73 @@ auto density =
     reconstruct_density(population, num::real_talbot_contour(time, 24));
 ```
 
-`capacity` is the largest subnetwork size. `depth` requests reaction-layer growth when the
-oracle supplies `transitions(x)`.
+The [library index](https://adityadendukuri.github.io/subsweep/)
+links API symbols and mathematical operations to their source headers.
 
-## Computational regimes
+### Build options
 
-Select the linear algebra through `sweep_settings::regime`:
+| Option | Default | Builds |
+| --- | --- | --- |
+| `SUBSWEEP_BUILD_EXAMPLES` | `OFF` | the small user examples in `examples/` |
+| `SUBSWEEP_BUILD_BENCHMARKS` | `OFF` | the paper benchmarks in `benchmarks/` |
+| `SUBSWEEP_BUILD_VALIDATION` | `OFF` | the statistical validation programs in `tests/validation/` |
+| `SUBSWEEP_BUILD_DOCS` | `OFF` | the API reference, with `cmake --build build --target docs` |
+| `SUBSWEEP_NUMERICS_DIR` | `ext/numerics` | the numerics source tree to use |
 
-```cpp
-settings.regime = regime::dense;
-settings.regime = regime::block;
-settings.regime = regime::block_cholesky;
-settings.regime = regime::sparse;
-settings.regime = regime::automatic;
+## Examples and models
+
+Build these programs with `-DSUBSWEEP_BUILD_EXAMPLES=ON`.
+
+| Program | Shows |
+| --- | --- |
+| [`cme/oregonator_walkers.cpp`](examples/cme/oregonator_walkers.cpp) | several Oregonator walkers sharing each subnetwork and its factorization |
+| [`cme/oregonator_trajectory.cpp`](examples/cme/oregonator_trajectory.cpp) | one Oregonator walker, written as an explicit sweep loop |
+| [`cme/oregonator_population.cpp`](examples/cme/oregonator_population.cpp) | one Oregonator population, written as an explicit sweep loop |
+| [`grid_drift.cpp`](examples/grid_drift.cpp) | a hand-written rate oracle for a walker drifting in a double well, checked against SSA |
+
+Model definitions are in [`examples/models/`](examples/models/).
+
+| Model | File |
+| --- | --- |
+| Oregonator | [`oregonator.hpp`](examples/models/oregonator.hpp) |
+| Michaelis–Menten | [`michaelis_menten.hpp`](examples/models/michaelis_menten.hpp) |
+| toggle switch | [`toggle_switch.hpp`](examples/models/toggle_switch.hpp) |
+| MAPK cascade | [`acme_mapk.hpp`](examples/models/acme_mapk.hpp) |
+| phage lambda | [`phage_lambda.hpp`](examples/models/phage_lambda.hpp) |
+| reversible graph Laplacian | [`committor.hpp`](examples/models/committor.hpp) |
+| drift in a double well | [`grid_drift.hpp`](examples/models/grid_drift.hpp) |
+
+The [Julia prototypes](prototypes/) explore exit sampling and Laplace transforms.
+
+## Reproducing the paper
+
+The benchmark and validation programs generate the numerical data. See
+[benchmark instructions](benchmarks/README.md) for the build, inputs, and run
+commands, and [plotting instructions](plot/README.md) for rendering figures
+from the archived data. To render the supplementary factor-reuse figure
+with the finalized paper scripts, copy `block_distr_reuse.csv` to
+`siamart/figures/block_law_reuse.csv` in the paper checkout.
+
+## Citation and license
+
+If you use Subsweep in your work, please cite the paper.
+
+> Aditya Dendukuri and Mark Fornace.
+> *Subnetwork sweeping of continuous-time Markov chains.*
+> arXiv link forthcoming.
+
+```bibtex
+@misc{dendukuri2026subsweep,
+  author = {Dendukuri, Aditya and Fornace, Mark},
+  title  = {Subnetwork sweeping of continuous-time {Markov} chains},
+  year   = {2026},
+  note   = {Software at \url{https://github.com/AdityaDendukuri/subsweep}}
+}
 ```
 
-- `dense` uses Cholesky for reversible chains and LU otherwise. Low-rank updates reuse the base factorization when few indices change.
-- `block` uses block-tridiagonal LU and prefix reuse. The oracle must supply `level(x)`.
-- `block_cholesky` uses block Cholesky and prefix reuse. The oracle must also supply a positive
-  `stationary_weight(x)`. Its normalization does not matter.
-- `sparse` uses sparse LU and refactorizes each subnetwork.
+See [LICENSE.txt](LICENSE.txt) for the software license.
 
-`automatic` selects `block` when `level(x)` is available and `sparse` otherwise.
+### Acknowledgments
 
-## Factor sampling
-
-Select the two-stage LU construction in a complete sweep with:
-
-```cpp
-settings.sampling = boundary_sampling::lu;
-```
-
-For a user-written loop, pass a `factor_sampler` directly to the boundary operation:
-
-```cpp
-auto LU = num::lu(D.matrix(), num::no_pivot);
-factor_sampler factors(LU, exit_rates(D));
-
-auto first_exterior_counts =
-    sample_boundary_counts(rate_oracle, D, rho_D, walker_count, factors, random);
-```
-
-## Residence-time loss
-
-Select AC2 for the solves and randomized inverse-diagonal estimate:
-
-```cpp
-auto scores = approximate_cut_time_scores(
-    D, rho_D,
-    {.preconditioner = num::ac2,
-     .probes = 80,
-     .lanczos_steps = 32,
-     .tolerance = 1e-8});
-```
-
-## Julia prototypes
-
-The standalone Julia scripts in [prototypes/](prototypes/) explore exit sampling and Laplace transforms. Some scripts use the Julia package `Distributions`.
+This work was supported in part by the Applied Mathematics Competitive Portfolios program and the Luis W. Alvarez Fellowship in Computing Sciences, both funded by the U.S. Department of Energy's Office of Advanced Scientific Computing Research under Contract No. DE-AC02-05CH11231.
+This research used resources of the National Energy Research Scientific Computing Center (NERSC), a Department of Energy User Facility using NERSC award ASCR-ERCAP 0033070.
