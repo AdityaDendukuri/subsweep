@@ -1,0 +1,38 @@
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #17354a;
+  --md-primary-fg-color--light: #244861;
+  --md-primary-fg-color--dark: #10283a;
+  --md-accent-fg-color: #185e82;
+  --md-accent-fg-color--transparent: rgba(24, 94, 130, 0.10);
+  --md-typeset-a-color: #185e82;
+  --md-code-bg-color: #f3f5f7;
+  --md-footer-bg-color: #17354a;
+  --md-footer-bg-color--dark: #10283a;
+}
+
+.md-header,
+.md-header--shadow {
+  border-bottom: 1px solid #10283a;
+  box-shadow: none;
+}
+
+.md-typeset h1,
+.md-typeset h2 {
+  color: #17354a;
+  font-weight: 600;
+}
+
+.md-typeset a:hover,
+.md-typeset a:focus-visible {
+  text-decoration: underline;
+}
+
+.md-typeset figure {
+  margin: 2em 0;
+}
+
+.md-typeset figcaption {
+  color: #475467;
+  font-style: normal;
+  text-align: left;
+}
